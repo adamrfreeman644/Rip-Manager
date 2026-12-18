@@ -93,7 +93,7 @@ def output_template(target, playlist, custom_name):
 def destination_path(preset):
     root = Path(db.get_setting("mover_destination_root", "/media")).resolve()
     folders = db.get_setting_json("mover_destination_folders", {})
-    relative = "Downloads" if preset == "downloads" else folders.get(preset, {"movie":"Movies","tv":"TV","music":"Music","audiobook":"Audiobooks"}[preset])
+    relative = "0 ~ Intake/Downloads/Rip Remote" if preset == "downloads" else folders.get(preset, {"movie":"Movies","tv":"TV","music":"Music","audiobook":"Audiobooks"}[preset])
     candidate = (root / relative).resolve()
     if not candidate.is_relative_to(root) or candidate == root:
         raise ValueError("Invalid media destination")
