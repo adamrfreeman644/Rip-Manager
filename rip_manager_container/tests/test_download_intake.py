@@ -71,3 +71,8 @@ def test_removing_failed_playlist_member_allows_completed_group_to_queue(tmp_pat
         con.execute("UPDATE download_jobs SET staging_dir=?",(str(folder),))
     downloads.remove(2)
     assert len(db.query("SELECT * FROM transfer_queue"))==1
+
+def test_plain_downloads_use_rip_remote_intake_without_changing_library_paths(tmp_path,monkeypatch):
+    db,media,intake,folder=setup(tmp_path,monkeypatch)
+    assert downloads.destination_path("downloads") == media / "0 ~ Intake" / "Downloads" / "Rip Remote"
+    assert downloads.destination_path("movie") == media / "1 ~ Movies"
