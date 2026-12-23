@@ -22,6 +22,7 @@ import disc_intake
 import jobs as job_history
 import nodes as node_client
 import mover
+import widget_report
 
 log = logging.getLogger("rip-manager.poller")
 
@@ -157,6 +158,7 @@ async def poll_node(node_id: str) -> None:
                 "UPDATE nodes SET online=0,last_poll=?,last_error=? WHERE id=?",
                 (now, f"Health check failed: {detail}", node_id),
             )
+        widget_report.invalidate(node_id,now)
         await asyncio.to_thread(disc_intake.clear_ready_for_node, node_id)
         return
 
@@ -174,9 +176,11 @@ async def poll_node(node_id: str) -> None:
 
     try:
         completed = await asyncio.to_thread(_store_node_results, node_id, now, drives_result, jobs_result, stats_result)
+        widget_report.observe(node_id,now,drives_result,jobs_result,ACTIVE_JOB_STATES)
         for manager_job_id in completed:
             await asyncio.to_thread(mover.enqueue, manager_job_id)
     except sqlite3.Error as exc:
+        widget_report.invalidate(node_id,now)
         log.error("Could not store poll results for %s: %s", node_id, exc)
         return
 
@@ -186,7 +190,15 @@ async def poll_node(node_id: str) -> None:
 
 async def poll_once() -> None:
     ids = [row["id"] for row in db.query("SELECT id FROM nodes WHERE enabled=1")]
-    await asyncio.gather(*(poll_node(node_id) for node_id in ids), return_exceptions=True)
+    results=await asyncio.gather(*(poll_node(node_id) for node_id in ids), return_exceptions=True)
+    for node_id,result in zip(ids,results):
+        if isinstance(result,BaseException):
+            widget_report.invalidate(node_id)
+    try:
+        await asyncio.to_thread(widget_report.publish,db,disc_intake.MAX_ATTEMPTS)
+    except Exception:
+        # Never stop or change normal ripping behavior if optional export fails.
+        log.warning("Optional widget aggregate report unavailable")
     previous=db.get_setting_json("node_deployments",{})
     if time.time()-previous.get("checked_at",0)>=60:
         await node_client.verify_api_deployments()
@@ -252,3 +264,4 @@ async def stop() -> None:
         await _task
     except asyncio.CancelledError:
         pass
+
