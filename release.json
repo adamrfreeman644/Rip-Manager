@@ -1,1 +1,9 @@
-{"version":"0.25.33","notes":["Authenticated conversational Rip Assistant with local text and photo models, status and protected intake/eject/close actions.","Optional Discord bot bound to one private channel and one owner; token write-only, no action without live idle-drive validation and one-time confirmation.","Separate configurable only-local model addresses permit using the Mac for vision and a server for reasoning."]}
+{
+  "version": "0.25.33",
+  "notes": [
+    "Authenticated conversational Rip Assistant with local text and photo models, status and protected intake/eject/close actions.",
+    "Optional Discord bot bound to one private channel and one owner; token write-only, no action without live idle-drive validation and one-time confirmation.",
+    "Separate configurable only-local model addresses permit using the Mac for vision and a server for reasoning.",
+    "Release version consistency checked in CI before publishing."
+  ]
+}

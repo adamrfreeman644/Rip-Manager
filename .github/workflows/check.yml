@@ -39,6 +39,16 @@ jobs:
         run: sudo mkdir -p /data /config /updates && sudo chown -R "$USER":"$USER" /data /config /updates
       - name: Install dependencies
         run: python -m pip install -r rip_manager_container/requirements-dev.txt psutil
+      - name: Validate release version consistency
+        run: |
+          python - <<'PY'
+          import json, re
+          from pathlib import Path
+          version = Path("VERSION").read_text().strip()
+          config = Path("rip_manager_container/app/config.py").read_text()
+          assert json.loads(Path("release.json").read_text())["version"] == version
+          assert re.search(r'^VERSION\s*=\s*"([^"]+)"', config, re.M).group(1) == version
+          PY
       - name: Compile Python
         run: python -m compileall -q rip_manager_container/app rip_manager_container/simulator_node.py rip_manager_container/tests
       - name: Run complete Python test suite
