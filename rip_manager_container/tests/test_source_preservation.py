@@ -54,7 +54,7 @@ def test_failed_tv_transfer_keeps_combined_play_all_bytes(tmp_path,monkeypatch):
     with pytest.raises(IOError,match='Verification failed'):
         mover._copy_transfer(transfer,job)
     assert {p.read_bytes() for p in source.rglob('*.mkv')}=={b'irreplaceable',b'episode one',b'episode two'}
-    assert (source/'extras'/'Show S01 D01 Play All.mkv').read_bytes()==b'irreplaceable'
+    assert (source/'playall.mkv').read_bytes()==b'irreplaceable'
     assert not (media/'2 ~ TV'/'Film').exists()
 
 

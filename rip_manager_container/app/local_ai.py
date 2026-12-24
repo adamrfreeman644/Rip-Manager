@@ -121,7 +121,7 @@ def propose(job_id):
         if not files: raise ValueError("No video files found")
         fingerprint = _fingerprint(files)
         for old in plans():
-            if old["job_id"] == job_id and old["fingerprint"] == fingerprint and old["status"] in {"proposed", "applied"}:
+            if old["job_id"] == job_id and old["fingerprint"] == fingerprint and (old["status"] == "applied" or old["status"] == "proposed" and old.get("rules_version") == 2):
                 return old
         evidence = [{**f, "duration_seconds": archive.file_metadata(folder / f["path"]).get("duration_seconds")} for f in files]
         schema = {"type": "object", "properties": {"files": {"type": "array", "items": {"type": "object", "properties": {"path": {"type": "string"}, "role": {"type": "string", "enum": ["feature", "episode", "extra", "unknown"]}, "reason": {"type": "string"}}, "required": ["path", "role", "reason"], "additionalProperties": False}}}, "required": ["files"], "additionalProperties": False}
@@ -134,6 +134,17 @@ def propose(job_id):
         by_path = {f["path"]: f for f in evidence}
         if {x.get("path") for x in items} != set(by_path) or len({x.get("path") for x in items}) != len(items): raise ValueError("Model returned unknown or duplicate filenames")
         title = _safe_name(job.get("title") or folder.name)
+        # Deterministic duration evidence outranks a model that treats MakeMKV
+        # track numbers as episode labels. Never guess equal-length alternatives.
+        durations = {f["path"]: f.get("duration_seconds") or 0 for f in evidence}
+        dominant = None
+        if job["media_type"] == "movie" and len(files) > 1 and all(d > 0 for d in durations.values()):
+            ranked = sorted(durations, key=lambda n: durations[n], reverse=True)
+            if (durations[ranked[0]] >= 2700 and durations[ranked[1]] < durations[ranked[0]] * .5
+                and not any(_cut_label(Path(n)) for n in ranked)
+                and not re.search(r"(?i)\b(trailer|featurette|bonus|extra|interview|bloopers)\b", Path(ranked[0]).stem)
+                and not any(part.casefold() in {"extras","bonus","featurettes"} for part in Path(ranked[0]).parts[:-1])):
+                dominant = ranked[0]
         operations, review = [], []
         targets = set()
         for item in items:
@@ -145,13 +156,16 @@ def propose(job_id):
             if labelled_extra:
                 role = "extra"
                 item["reason"] = "Explicit extra label in source filename or folder"
+            if dominant:
+                role = "feature" if name == dominant else "extra"
+                item["reason"] = "One verified long feature; other tracks are less than half its duration"
             safe = False; target = None
             if role == "episode" and episode and job["media_type"] == "tv":
                 number = f"S{int(episode[1]):02d}E{int(episode[2]):02d}" + (f"E{int(episode[3]):02d}" if episode[3] else "")
                 target = f"Season {int(episode[1]):02d}/{title} - {number}{ext}"; safe = True
-            elif role == "extra" and labelled_extra:
+            elif role == "extra" and (labelled_extra or dominant):
                 target = f"extras/{_safe_name(stem)}{ext}"; safe = True
-            elif role == "feature" and job["media_type"] == "movie" and len(files) == 1:
+            elif role == "feature" and job["media_type"] == "movie" and (len(files) == 1 or name == dominant):
                 movie_title = title + (f" ({job['year']})" if job.get("year") and not re.search(r"\(\d{4}\)$", title) else "")
                 cut = _cut_label(old)
                 target = f"{movie_title}" + (f" [{cut}]" if cut else "") + ext; safe = (by_path[name].get("duration_seconds") or 0) >= 2700
@@ -167,7 +181,7 @@ def propose(job_id):
             targets.add(target.casefold())
             operations.append({"source": name, "target": target, "automatic": safe, "reason": str(item.get("reason", ""))[:400]})
         plan = {"id": uuid.uuid4().hex, "job_id": job_id, "title": title, "folder": str(folder), "fingerprint": fingerprint,
-                "inventory": files, "operations": operations, "review": review, "status": "proposed", "created_at": time.time(), "completed": []}
+                "rules_version": 2, "inventory": files, "operations": operations, "review": review, "status": "proposed", "created_at": time.time(), "completed": []}
         _save(plan)
         return plan
 

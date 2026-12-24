@@ -120,3 +120,10 @@ def test_ai_node_name_is_saved_with_connection(setup):
     saved=local_ai.save_config({'name':'AI Node 1 — MacBook M1','base_url':'http://192.168.1.167:11434','model':'adam-local:latest','weekly':False,'auto_apply':False})
     assert saved['name']=='AI Node 1 — MacBook M1'
     assert local_ai.config()==saved
+
+def test_dominant_movie_overrides_generic_model_roles(setup):
+    db, folder, mp = setup
+    mp.setattr(local_ai.archive, "file_metadata", lambda p, *a: {"duration_seconds": 5400 if p.name=="t00.mkv" else 120})
+    plan=propose(setup,[("t00.mkv","unknown"),("t01.mkv","unknown"),("t02.mkv","unknown")])
+    assert not plan["review"]
+    assert {x["target"] for x in plan["operations"]}=={"Test Film (2026).mkv","extras/t01.mkv","extras/t02.mkv"}

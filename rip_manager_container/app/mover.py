@@ -59,7 +59,19 @@ def _resolve_paths(job: dict) -> tuple[Path, Path]:
     destination_parent = (destination_root / media_folder).resolve()
     if not _under(destination_parent, destination_root):
         raise ValueError("Unsafe destination folder setting")
-    destination=(destination_parent/source.name).resolve()
+    # Optical TV rips use show/season/disc folders, not an episode map.
+    # Keep them outside the live library until episode identification is reviewed.
+    if job.get("media_type") == "tv" and job.get("drive") not in {"INTAKE", "RECOVERY"}:
+        import media_intake
+        relative = source.relative_to(mount)
+        parts = relative.parts
+        if parts and parts[0].casefold() == "rips":
+            parts = parts[1:]
+        if parts and parts[0].casefold() == "tv":
+            parts = parts[1:]
+        destination = (media_intake.root() / "Review" / "TV" / Path(*parts)).resolve()
+    else:
+        destination=(destination_parent/source.name).resolve()
     if not _under(destination,destination_root) or _under(destination,source) or _under(source,destination):
         raise ValueError("Source and destination must be separate, non-overlapping folders")
     return source, destination
@@ -183,7 +195,13 @@ def _copy_transfer(transfer: dict, job: dict) -> None:
     archive.record_process_event(source, "transfer_started", "running", {
         "destination": str(destination),
     })
-    prep = ({"ok": True, "prepared": 0, "structure_preserved": True} if job.get("drive") in {"INTAKE", "RECOVERY"} else media_prep.prepare_completed_rip(source, job))
+    tv_review = job.get("media_type") == "tv" and job.get("drive") not in {"INTAKE", "RECOVERY"}
+    verified_movie = job.get("media_type") == "movie" and job.get("drive") not in {"INTAKE", "RECOVERY"} and bool((job.get("verification") or {}).get("files"))
+    if verified_movie:
+        media_prep.validate_verified_movie(source, job)
+    prep = ({"ok": True, "prepared": 0, "structure_preserved": True}
+            if job.get("drive") in {"INTAKE", "RECOVERY"} or tv_review or verified_movie
+            else media_prep.prepare_completed_rip(source, job))
     log.info("Prepared %s before mover transfer: %s", job["manager_job_id"], prep)
     files = _inventory(source)
     snapshot = _source_snapshot(source)
@@ -233,9 +251,30 @@ def _copy_transfer(transfer: dict, job: dict) -> None:
     # A per-file check alone cannot detect later changes or newly added extras.
     _verify_destination(partial, digests, owner)
     _verify_source(source, snapshot, digests)
+    # For a verified optical movie, prepare only the verified copy. Original
+    # media and names remain intact even if preparation fails.
+    if verified_movie:
+        before = dict(digests)
+        prepared_job = dict(job)
+        if job.get("year") and not str(job.get("title", "")).endswith(f"({job['year']})"):
+            prepared_job["title"] = f"{job['title']} ({job['year']})"
+        prep = media_prep.prepare_completed_rip(partial, prepared_job)
+        from collections import Counter
+        copied_video = Counter(before[r] for r in before if r.suffix.lower() in media_prep.VIDEO_EXTENSIONS)
+        prepared_video = Counter(_hash(p) for p, r, _ in _inventory(partial) if r.suffix.lower() in media_prep.VIDEO_EXTENSIONS)
+        if prepared_video != copied_video:
+            raise IOError("Movie preparation changed video inventory; source retained")
+        # Reconcile path changes against content hashes instead of guessing.
+        prepared_paths = {}
+        for p, r, size in _inventory(partial):
+            if r.as_posix() != marker_name:
+                prepared_paths[r] = (_hash(p), size)
+        original_by_hash = {}
+        for r, digest in before.items():
+            original_by_hash.setdefault(digest, []).append(r)
     os.replace(partial, destination)
     (destination/marker_name).unlink()
-    warning = None
+    warning = "Verified TV disc held in Intake/Review; episode numbering needs review" if tv_review else None
     try:
         archive.set_final_dir(job["manager_job_id"], destination)
     except OSError as exc:
@@ -255,10 +294,12 @@ def _copy_transfer(transfer: dict, job: dict) -> None:
             warning = f"Media copied and verified; source cleanup failed: {exc}"
     if not warning:
         transferred = []
-        for _, relative, size in files:
+        reported_files = ([(None, r, size) for r, (digest, size) in prepared_paths.items()] if verified_movie else files)
+        for _, relative, size in reported_files:
             item = archive.file_metadata(destination / relative, destination)
             item["action"] = "moved_and_verified"
-            item["old_paths"] = [str(source / relative)]
+            item["old_paths"] = ([str(source / original) for original in original_by_hash.get(prepared_paths[relative][0], [])]
+                                 if verified_movie else [str(source / relative)])
             item["current_path"] = relative.as_posix()
             item["verified_size_bytes"] = size
             transferred.append(item)
@@ -266,7 +307,7 @@ def _copy_transfer(transfer: dict, job: dict) -> None:
             {"path": str(source), "action": "source_removed"} if source_removed else
             {"path": str(source), "action": "source_retained"},
         ])
-        current_paths = [relative.as_posix() for _, relative, _ in files]
+        current_paths = [relative.as_posix() for _, relative, _ in reported_files]
         archive.record_file_process_events(destination, current_paths, "transfer_finished", "complete", {
             "verified": True,
         })
