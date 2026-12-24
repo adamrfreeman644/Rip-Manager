@@ -12,9 +12,11 @@ from routes import archive as archive_routes
 from routes import library as library_routes
 
 from routes import local_ai as local_ai_routes
+from routes import assistant as assistant_routes
 
 ROUTERS = (
     local_ai_routes.router,
+    assistant_routes.router,
     auth_routes.router,
     adoption_routes.router,
     settings_routes.router,

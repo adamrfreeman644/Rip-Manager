@@ -26,6 +26,7 @@ import poller
 import mover
 import downloads
 import local_ai
+import discord_assistant
 import simulator_node
 from routes import ROUTERS
 
@@ -47,10 +48,12 @@ async def lifespan(_: FastAPI):
     mover.start()
     downloads.start()
     local_ai.start()
+    discord_assistant.start()
     log.info("Rip Manager %s ready", VERSION)
     yield
     await poller.stop()
     downloads.stop()
+    await discord_assistant.stop()
     local_ai.stop()
     await mover.stop()
     await node_client.stop_client()
@@ -151,3 +154,7 @@ app.include_router(downloads.router)
 @app.get("/local-ai", include_in_schema=False)
 def local_ai_page():
     return FileResponse(STATIC_DIR / "local-ai.html", headers={"Cache-Control": "no-store"})
+
+@app.get("/assistant", include_in_schema=False)
+def assistant_page():
+    return FileResponse(STATIC_DIR / "assistant.html", headers={"Cache-Control":"no-store"})

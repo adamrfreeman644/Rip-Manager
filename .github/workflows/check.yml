@@ -46,6 +46,7 @@ jobs:
       - name: Check JavaScript syntax
         run: |
           node --check rip_manager_container/app/static/local-ai.js
+          node --check rip_manager_container/app/static/assistant.js
           node --check rip_manager_container/app/static/navigation.js
           node rip_manager_container/tests/test_navigation.cjs
           node --check rip_manager_container/app/static/actions.js
