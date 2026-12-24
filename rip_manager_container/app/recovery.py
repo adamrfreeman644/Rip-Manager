@@ -88,6 +88,9 @@ def discover():
             for folder in folders:
                 files=[p for p in folder.rglob("*") if p.is_file()]
                 destination=_destination(folder,media_type)
+                physical = _verified_physical_job(node_id, folder, media_type) if media_type in {"movie","tv"} else None
+                if physical:
+                    _, destination = mover._resolve_paths(physical)
                 out.append({"node_id":node_id,"folder":_folder_key(node_id,media_type,folder),"media_type":media_type,
                             "files":len(files),"bytes":sum(p.stat().st_size for p in files),
                             "destination":str(destination),"destination_exists":destination.exists(),
@@ -109,13 +112,45 @@ def _source(node_id, folder, media_type="movie"):
         raise ValueError("Existing rip folder not found or ambiguous; refresh Recovery")
     return matches.pop()
 
+def _verified_physical_job(node_id, source, media_type):
+    """Reuse a unique completed physical rip, never guess from a folder name."""
+    import jobs
+    rows = db.query("""SELECT * FROM jobs_history WHERE node_id=? AND state='complete'
+                       AND media_type=? AND drive NOT IN ('RECOVERY','INTAKE')
+                       ORDER BY finished_at DESC""", (node_id,media_type))
+    actual = {p.relative_to(source).as_posix(): p.stat().st_size
+              for p in source.rglob("*") if p.is_file() and p.suffix.lower() in MEDIA_EXT[media_type]}
+    matches = []
+    for row in rows:
+        job = jobs.row_to_dict(row)
+        verification = job.get("verification") or {}
+        if not verification.get("ok") or not verification.get("files"):
+            continue
+        try:
+            mapped, _ = mover._resolve_paths(job)
+            if mapped != source and not mapped.is_relative_to(source): continue
+            output = Path(job["output_dir"])
+            verified = {(mapped / Path(f["file"]).relative_to(output)).relative_to(source).as_posix(): f["bytes"]
+                        for f in verification["files"] if f.get("ffprobe_ok") and f.get("video_streams")}
+        except (ValueError, KeyError, OSError, TypeError):
+            continue
+        if actual and actual == verified:
+            matches.append(job)
+    return matches[0] if len(matches) == 1 else None
+
+
 def analyse(node_id,folder,media_type="movie"):
     source=_source(node_id,folder,media_type)
     files=[p for p in source.rglob("*") if p.is_file()]
     if not files:raise ValueError("Folder is empty")
     destination=_destination(folder,media_type)
+    physical = _verified_physical_job(node_id, source, media_type) if media_type in {"movie", "tv"} else None
+    if physical:
+        _, destination = mover._resolve_paths(physical)
     return {"node_id":node_id,"folder":folder,"media_type":media_type,
             "destination":str(destination),"destination_exists":destination.exists(),
+            "prepare_verified_movie": bool(physical and media_type == "movie"),
+            "review_verified_tv": bool(physical and media_type == "tv"),
             "files":[{"path":p.relative_to(source).as_posix(),"bytes":p.stat().st_size,
                       "classification":"preserve"} for p in files],
             "ready":not destination.exists()}
@@ -137,6 +172,19 @@ def adopt(node_id,folder,media_type="movie"):
     preview=analyse(node_id,folder,media_type)
     if preview["destination_exists"]:raise FileExistsError("Destination already exists; recovery stopped")
     source=_source(node_id,folder,media_type)
+    physical = _verified_physical_job(node_id, source, media_type) if media_type in {"movie", "tv"} else None
+    if physical:
+        # Do not replace the actual disc's barcode, title and verification with
+        # a synthetic recovery record. Queue the original completed job.
+        manager_job_id = physical["manager_job_id"]
+        row = db.query_one("SELECT id,state FROM transfer_queue WHERE manager_job_id=?", (manager_job_id,))
+        if not db.get_setting_bool("mover_enabled"):
+            raise ValueError("Mover is disabled; enable it before adopting existing rips")
+        if row and row["state"] in {"failed", "cancelled"}:
+            mover.retry(row["id"])
+        elif not row and not mover.enqueue(manager_job_id):
+            raise ValueError("Completed rip could not be queued")
+        return {"ok":True,"queued":True,"already_adopted":bool(row),"manager_job_id":manager_job_id,**preview}
     archive.write_recovery_manifest(source,media_type=media_type,node_id=node_id)
     identity=_content_identity(source,node_id,media_type)
     manager_job_id="recovery:"+identity; now=time.time()

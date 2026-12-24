@@ -1,4 +1,6 @@
 fastapi==0.146.0
+# FastAPI 0.146 still imports the deprecated _logs namespace removed in newer telemetry APIs.
+opentelemetry-api>=1.44,<1.46
 starlette==1.7.0
 anyio==4.15.1
 uvicorn[standard]==0.35.0
