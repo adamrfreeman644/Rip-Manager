@@ -48,7 +48,7 @@ def _verified_disc(transfer_id):
     row = db.query_one("""SELECT q.*,j.title,j.year,j.season,j.disc,j.media_type,j.verification_json,j.output_dir
                           FROM transfer_queue q JOIN jobs_history j USING(manager_job_id)
                           WHERE q.id=?""", (transfer_id,))
-    if not row or row["state"] != "complete" or row["media_type"] != "tv" or row["season"] != 0:
+    if not row or row["state"] not in {"complete","publishing"} or row["media_type"] != "tv" or row["season"] != 0:
         raise ValueError("Only a completed verified season-zero TV disc can be published here")
     review = media_intake.root() / "Review" / "TV"
     folder = Path(row["destination_dir"] or "")
@@ -71,7 +71,8 @@ def eligible():
             job, folder, files = _verified_disc(row["id"])
         except (OSError,ValueError,TypeError,KeyError):
             continue
-        if not (DATA_DIR/"tv-publications"/f"{row['id']}.json").exists():
+        journal=DATA_DIR/"tv-publications"/f"{row['id']}.json"
+        if not journal.exists() or json.loads(journal.read_text()).get("status")!="published":
             result.append({"transfer_id": row["id"],"title":job["title"]})
     return result
 
@@ -140,6 +141,10 @@ def publish(transfer_id, series, episode, episode_title, runtime_minutes, provid
             digest=_hash(src);digests[item["source"]]=digest
             if dst.exists() and (dst.is_symlink() or not dst.is_file() or _hash(dst)!=digest):
                 raise FileExistsError(f"Destination already exists and differs: {dst.name}")
+        journal=DATA_DIR/"tv-publications";journal.mkdir(parents=True,exist_ok=True)
+        path=journal/f"{transfer_id}.json";tmp=path.with_suffix(".tmp")
+        # Record the exact identity before the first publication write.
+        tmp.write_text(json.dumps({**plan,"status":"publishing","verified":False},indent=2));tmp.replace(path)
         for item in plan["files"]:
             src,dst=Path(item["source"]),Path(item["target"])
             digest=digests[item["source"]]
@@ -163,5 +168,16 @@ def publish(transfer_id, series, episode, episode_title, runtime_minutes, provid
         path=journal/f"{transfer_id}.json";tmp=path.with_suffix(".tmp")
         tmp.write_text(json.dumps(plan,indent=2));tmp.replace(path)
         with db.write() as conn:
-            conn.execute("UPDATE transfer_queue SET error=NULL WHERE id=? AND state='complete'",(transfer_id,))
+            conn.execute("UPDATE transfer_queue SET error=NULL WHERE id=? AND state IN ('complete','publishing')",(transfer_id,))
         return plan
+
+
+def automatically_publish(transfer_id, job):
+    """Only an exact provider match plus a unique source runtime may auto-publish."""
+    import tv_metadata
+    if not tv_metadata.configured():
+        return None
+    match=tv_metadata.resolve(job,series_options())
+    if not match:
+        return None
+    return publish(transfer_id,**match)
