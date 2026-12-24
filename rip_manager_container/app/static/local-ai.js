@@ -6,5 +6,11 @@ async function action(fn){document.querySelectorAll('button').forEach(b=>b.disab
 q('save').onclick=()=>action(()=>api('/config',{name:q('name').value,base_url:q('url').value,model:q('model').value,weekly:q('weekly').checked,auto_apply:q('auto').checked},'PUT'));
 q('test').onclick=()=>action(()=>api('/test',{}));q('preview').onclick=()=>action(()=>api('/plans',{job_id:q('media').value}));
 q('plans').onclick=e=>{const id=e.target.dataset.apply,undo=e.target.dataset.undo;if(id&&confirm('Apply exactly the displayed file renames?'))action(()=>api('/plans/'+id+'/apply',{}));if(undo&&confirm('Undo this plan’s file changes?'))action(()=>api('/plans/'+undo+'/undo',{}))};
-load().catch(e=>q('status').textContent=e.message);
+let tvPreview=null;
+async function loadTV(){const d=await api('/tv-specials');q('tv-disc').innerHTML=d.discs.map(m=>`<option value="${esc(m.transfer_id)}">${esc(m.title)}</option>`).join('');q('tv-series').innerHTML=d.series.map(n=>`<option>${esc(n)}</option>`).join('')}
+function tvFields(){return {transfer_id:Number(q('tv-disc').value),series:q('tv-series').value,episode:Number(q('tv-ep').value),episode_title:q('tv-title').value,runtime_minutes:Number(q('tv-duration').value),provider_url:q('tv-provider').value}}
+for(const id of ['tv-disc','tv-series','tv-ep','tv-title','tv-duration','tv-provider'])q(id).oninput=()=>{tvPreview=null;q('tv-publish').disabled=true;q('tv-result').textContent=''};
+q('tv-preview').onclick=async()=>{q('tv-publish').disabled=true;tvPreview=null;try{const fields=tvFields();const p=await api('/tv-specials/preview',fields);tvPreview=fields;q('tv-result').textContent=p.files.map(f=>`${f.role}: ${f.source.split('/').pop()} → ${f.target}`).join('\n');q('tv-publish').disabled=false}catch(e){q('tv-result').textContent=e.message}};
+q('tv-publish').onclick=async()=>{if(!tvPreview||JSON.stringify(tvFields())!==JSON.stringify(tvPreview)||!confirm('Publish exactly this verified special and its extras? Original files will be retained.'))return;q('tv-publish').disabled=true;q('tv-result').textContent='Verifying and copying…';try{const r=await api('/tv-specials/publish',tvPreview);q('tv-result').textContent=r.verified?'Verified and published. Original files retained.':'Check the publication result.';tvPreview=null}catch(e){q('tv-result').textContent=e.message;q('tv-publish').disabled=false}};
+load().catch(e=>q('status').textContent=e.message);loadTV().catch(e=>q('tv-result').textContent=e.message);
 })();
