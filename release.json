@@ -1,8 +1,1 @@
-{
-  "version": "0.25.28",
-  "notes": [
-    "Recover completed optical jobs using their verified inventory rather than a generic recovery record.",
-    "Identify a clearly dominant movie feature, prepare the verified copy, preserve extras and retain original track bytes.",
-    "Hold unnumbered optical TV discs in Intake Review instead of publishing incorrectly named show folders."
-  ]
-}
+{"version":"0.25.29","notes":["Publish an identified verified TV special into its existing Jellyfin series using a unique runtime match and the correct provider episode number; keep bonus tracks as season extras.","Preserve the complete review source and verify every published file without overwriting existing episodes."]}

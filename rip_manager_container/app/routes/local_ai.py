@@ -42,3 +42,26 @@ def apply(plan_id: str): return call(local_ai.apply, plan_id)
 
 @router.post("/plans/{plan_id}/undo")
 def undo(plan_id: str): return call(local_ai.undo, plan_id)
+
+class TVSpecial(BaseModel):
+    transfer_id: int = Field(ge=1)
+    series: str = Field(min_length=1, max_length=160)
+    episode: int = Field(ge=1, le=999)
+    episode_title: str = Field(min_length=1,max_length=160)
+    runtime_minutes: float = Field(ge=20, le=240)
+    provider_url: str = Field(min_length=10,max_length=500)
+
+@router.get("/tv-specials")
+def tv_specials_status():
+    import tv_specials
+    return {"discs":tv_specials.eligible(),"series":tv_specials.series_options()}
+
+@router.post("/tv-specials/preview")
+def tv_specials_preview(req: TVSpecial):
+    import tv_specials
+    return call(lambda:tv_specials.preview(**req.model_dump()))
+
+@router.post("/tv-specials/publish")
+def tv_specials_publish(req: TVSpecial):
+    import tv_specials
+    return call(lambda:tv_specials.publish(**req.model_dump()))
