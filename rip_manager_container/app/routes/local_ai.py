@@ -65,3 +65,22 @@ def tv_specials_preview(req: TVSpecial):
 def tv_specials_publish(req: TVSpecial):
     import tv_specials
     return call(lambda:tv_specials.publish(**req.model_dump()))
+
+
+class TMDBToken(BaseModel):
+    token: str = Field(min_length=1,max_length=1000)
+
+@router.get("/tv-metadata")
+def tv_metadata_status():
+    import tv_metadata
+    return {"configured":tv_metadata.configured()}
+
+@router.put("/tv-metadata")
+def tv_metadata_save(req: TMDBToken):
+    import tv_metadata
+    return call(tv_metadata.save_token,req.token)
+
+@router.post("/tv-metadata/test")
+def tv_metadata_test():
+    import tv_metadata
+    return call(tv_metadata.test)

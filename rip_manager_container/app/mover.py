@@ -316,6 +316,19 @@ def _copy_transfer(transfer: dict, job: dict) -> None:
         })
     _set(transfer_id, state="complete", bytes_copied=total, files_copied=len(files),
          error=warning, finished_at=time.time())
+    if tv_review and warning and warning.startswith("Verified TV disc held"):
+        # The verified review copy is complete. If a user-configured catalogue
+        # finds one exact match, publish without another operator step.
+        _set(transfer_id,state="publishing")
+        try:
+            import tv_specials
+            result=tv_specials.automatically_publish(transfer_id, job)
+            if result:
+                warning=None
+        except (OSError,ValueError,KeyError,TypeError) as exc:
+            warning=f"TV disc verified; episode match needs review: {exc}"
+        finally:
+            _set(transfer_id,state="complete",error=warning,finished_at=time.time())
 
 
 def _next() -> Optional[dict]:
@@ -327,14 +340,14 @@ def list_transfers() -> list[dict]:
     rows = db.query(
         """SELECT q.*,j.title,j.year,j.media_type,j.node_id
            FROM transfer_queue q JOIN jobs_history j USING(manager_job_id)
-           ORDER BY CASE q.state WHEN 'copying' THEN 0 WHEN 'verifying' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,
+           ORDER BY CASE q.state WHEN 'copying' THEN 0 WHEN 'verifying' THEN 0 WHEN 'publishing' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,
                     q.created_at"""
     )
     result=[]
     for row in rows:
         item=dict(row)
         item["status_group"]=("attention" if item["state"]=="failed" or item.get("error") and item["state"]=="complete"
-                              else "waiting" if item["state"] in {"queued","copying","verifying"} else "history")
+                              else "waiting" if item["state"] in {"queued","copying","verifying","publishing"} else "history")
         error=(item.get("error") or "").lower()
         item["attention_kind"]=("collision" if "already exists" in error or "unowned partial" in error else "verification" if "verification" in error or "source changed" in error else "unavailable" if "unavailable" in error or "no such file" in error else "transfer") if item["status_group"]=="attention" else None
         result.append(item)
@@ -397,6 +410,8 @@ def start() -> None:
             "UPDATE transfer_queue SET state='queued',error='Manager restarted; transfer queued again',updated_at=? "
             "WHERE state IN ('copying','verifying')", (time.time(),)
         )
+    with db.write() as conn:
+        conn.execute("UPDATE transfer_queue SET state='complete',error='Verified TV review retained; publication interrupted, retry from AI Organisation',updated_at=? WHERE state='publishing'", (time.time(),))
     _task = asyncio.create_task(_loop())
 
 

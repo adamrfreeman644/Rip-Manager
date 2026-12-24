@@ -1,8 +1,8 @@
 (function(root){
   const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const group=row=>row.status_group||(row.state==='failed'||row.state==='complete'&&row.error?'attention':['queued','copying','verifying'].includes(row.state)?'waiting':'history');
+  const group=row=>row.status_group||(row.state==='failed'||row.state==='complete'&&row.error?'attention':['queued','copying','verifying','publishing'].includes(row.state)?'waiting':'history');
   const bytes=value=>{let n=Number(value)||0;const units=['B','KiB','MiB','GiB','TiB'];let i=0;while(n>=1024&&i<units.length-1){n/=1024;i++}return `${n.toFixed(i?1:0)} ${units[i]}`};
-  const labels={queued:'Waiting',copying:'Copying',verifying:'Verifying complete destination',complete:'Complete',cancelled:'Removed from queue',failed:'Needs attention'};
+  const labels={queued:'Waiting',copying:'Copying',verifying:'Verifying complete destination',publishing:'Matching and publishing TV special',complete:'Complete',cancelled:'Removed from queue',failed:'Needs attention'};
   function card(row){
     const total=Number(row.bytes_total),copied=Number(row.bytes_copied),measurable=Number.isFinite(total)&&total>0&&Number.isFinite(copied);
     const percent=measurable?Math.max(0,Math.min(100,100*copied/total)):0;
