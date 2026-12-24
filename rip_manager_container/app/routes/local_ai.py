@@ -1,6 +1,7 @@
 """Local AI controls use the Manager's existing controller authentication."""
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
+from typing import Optional
 import httpx
 import archive, db, local_ai
 
@@ -86,3 +87,35 @@ def tv_metadata_save(req: TMDBToken):
 def tv_metadata_test():
     import tv_metadata
     return call(tv_metadata.test)
+
+
+class TVTrack(BaseModel):
+    path: str = Field(min_length=1,max_length=300)
+    role: str = Field(pattern="^(episode|extra)$")
+    number: Optional[int] = Field(default=None,ge=1,le=999)
+    title: str = Field(default="",max_length=160)
+
+class TVEpisodes(BaseModel):
+    transfer_id: int = Field(ge=1)
+    assignments: list[TVTrack] = Field(min_length=1,max_length=30)
+    evidence: str = Field(min_length=5,max_length=500)
+
+@router.get("/tv-episodes")
+def tv_episodes_list():
+    import tv_episodes
+    return {"discs":tv_episodes.eligible()}
+
+@router.get("/tv-episodes/{transfer_id}")
+def tv_episodes_details(transfer_id:int):
+    import tv_episodes
+    return call(tv_episodes.details,transfer_id)
+
+@router.post("/tv-episodes/preview")
+def tv_episodes_preview(req:TVEpisodes):
+    import tv_episodes
+    return call(lambda:tv_episodes.preview(**req.model_dump()))
+
+@router.post("/tv-episodes/publish")
+def tv_episodes_publish(req:TVEpisodes):
+    import tv_episodes
+    return call(lambda:tv_episodes.publish(**req.model_dump()))

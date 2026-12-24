@@ -341,6 +341,9 @@ def _copy_transfer(transfer: dict, job: dict) -> None:
         try:
             import tv_specials
             result=tv_specials.automatically_publish(transfer_id, job)
+            if not result and job.get("season",0)>0:
+                import tv_episodes
+                result=tv_episodes.automatically_publish(transfer_id,job)
             if result:
                 warning=None
         except (OSError,ValueError,KeyError,TypeError) as exc:

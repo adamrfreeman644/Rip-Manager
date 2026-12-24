@@ -44,12 +44,12 @@ def _hash(path):
     return h.hexdigest()
 
 
-def _verified_disc(transfer_id):
+def _verified_disc(transfer_id, season_zero=True):
     row = db.query_one("""SELECT q.*,j.title,j.year,j.season,j.disc,j.media_type,j.verification_json,j.output_dir
                           FROM transfer_queue q JOIN jobs_history j USING(manager_job_id)
                           WHERE q.id=?""", (transfer_id,))
-    if not row or row["state"] not in {"complete","publishing"} or row["media_type"] != "tv" or row["season"] != 0:
-        raise ValueError("Only a completed verified season-zero TV disc can be published here")
+    if not row or row["state"] not in {"complete","publishing"} or row["media_type"] != "tv" or (row["season"] != 0 if season_zero else not isinstance(row["season"], int) or row["season"] <= 0):
+        raise ValueError("Only a completed verified TV disc of the requested season type can be published here")
     review = media_intake.root() / "Review" / "TV"
     folder = Path(row["destination_dir"] or "")
     if not folder.is_dir() or not _under(folder, review) or folder == review:
@@ -133,6 +133,16 @@ def preview(transfer_id, series, episode, episode_title, runtime_minutes, provid
 def publish(transfer_id, series, episode, episode_title, runtime_minutes, provider_url):
     with _lock:
         plan=preview(transfer_id,series,episode,episode_title,runtime_minutes,provider_url)
+        return commit_plan(plan)
+
+
+def commit_plan(plan):
+    """Commit a server-validated complete publication, retaining source media."""
+    with _lock:
+        transfer_id=plan["transfer_id"]
+        journal=DATA_DIR/"tv-publications"/f"{transfer_id}.json"
+        if journal.exists() and json.loads(journal.read_text()).get("identity")!=plan["identity"]:
+            raise ValueError("This disc already has a different verified publication; review its journal")
         # Verify existing destinations before changing anything; identical copies
         # make the operation safely retryable after an interrupted publication.
         digests={}
