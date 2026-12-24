@@ -53,6 +53,10 @@ def test_ambiguous_movie_is_not_published(tmp_path,monkeypatch):
     job=physical_job(db,source,mount,"movie",files)
     monkeypatch.setattr(media_prep,"_duration",lambda p:5400)
     recovery.adopt("node-1",source.name,"movie")
-    with pytest.raises(ValueError,match="Ambiguous"): mover._copy_transfer(dict(db.query_one("SELECT * FROM transfer_queue")),job)
+    mover._copy_transfer(dict(db.query_one("SELECT * FROM transfer_queue")),job)
     assert not (media/"1 ~ Movies"/source.name).exists()
+    row=db.query_one("SELECT * FROM transfer_queue")
+    assert "Ambiguous" in row["error"] and row["state"]=="complete"
+    assert {n:(Path(row["destination_dir"])/n).read_bytes() for n in files}==files
     assert {n:(source/n).read_bytes() for n in files}==files
+    assert row["ai_state"] is None  # Historical recovery is not a fresh rip event.

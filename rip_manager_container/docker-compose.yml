@@ -14,7 +14,7 @@ services:
     volumes:
       - ${HOST_PROJECT_DIR:-.}/data:/data
       - ${HOST_PROJECT_DIR:-.}/config:/config
-      - /mnt/user/Updater:/updates
+      - ${HOST_UPDATE_DIR:-/mnt/user/appdata/rip-manager/updates}:/updates
       - ${HOST_MEDIA_DIR:-/mnt/user/Media}:/media
       - ${HOST_RIP_NODE_1_DIR:-/mnt/remotes/rip-node-1_ripping}:/rip-nodes/rip-node-1
       - /boot/config/rip-github/token:/run/secrets/github-token:ro
@@ -46,7 +46,7 @@ services:
       RIP_GITHUB_TOKEN_FILE: "/run/secrets/github-token"
     volumes:
       - ./:/project
-      - /mnt/user/Updater:/updates
+      - ${HOST_UPDATE_DIR:-/mnt/user/appdata/rip-manager/updates}:/updates
       - /boot/config/rip-github/token:/run/secrets/github-token:ro
       - /var/run/docker.sock:/var/run/docker.sock
     restart: unless-stopped

@@ -61,6 +61,10 @@ def _movie_main(files, durations):
                                      -p.stat().st_size, p.as_posix()))
 
 
+class MovieNeedsReview(ValueError):
+    """File inventory verified, but safe automatic role assignment is unavailable."""
+
+
 def validate_verified_movie(source, job):
     """Require a clearly dominant feature and readable durations before publishing."""
     files = _videos(source)
@@ -78,17 +82,17 @@ def validate_verified_movie(source, job):
         raise ValueError("Verified movie inventory changed; source retained")
     durations = {p: _duration(p) for p in files}
     if not files or any(d <= 0 for d in durations.values()):
-        raise ValueError("Movie track durations could not be verified; review required")
+        raise MovieNeedsReview("Movie track durations could not be verified; review required")
     candidates = [p for p in files if not any(x.lower() in {"extras", "bonus", "featurettes"} for x in p.relative_to(source).parts[:-1])]
     if not candidates:
-        raise ValueError("No main movie candidate; review required")
+        raise MovieNeedsReview("No main movie candidate; review required")
     main = _movie_main(candidates, durations)
     if durations[main] < 2700 or any(p != main and durations[p] >= durations[main] * .75 and not _cut_label(p) for p in candidates):
-        raise ValueError("Ambiguous movie feature/alternate versions; review required")
+        raise MovieNeedsReview("Ambiguous movie feature/alternate versions; review required")
     # Companions require an explicit paired rename.
     for p in files:
         if any(x.is_file() and x != p and x.name.startswith(p.stem + ".") for x in p.parent.iterdir()):
-            raise ValueError("Associated sidecars require review before movie preparation")
+            raise MovieNeedsReview("Associated sidecars require review before movie preparation")
 
 
 def prepare_completed_rip(source, job):

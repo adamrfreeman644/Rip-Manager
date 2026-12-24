@@ -175,7 +175,7 @@ async def poll_node(node_id: str) -> None:
     try:
         completed = await asyncio.to_thread(_store_node_results, node_id, now, drives_result, jobs_result, stats_result)
         for manager_job_id in completed:
-            await asyncio.to_thread(mover.enqueue, manager_job_id)
+            await asyncio.to_thread(mover.enqueue, manager_job_id, True)
     except sqlite3.Error as exc:
         log.error("Could not store poll results for %s: %s", node_id, exc)
         return
