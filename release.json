@@ -1,9 +1,4 @@
 {
-  "version": "0.25.31",
-  "notes": [
-    "On-demand AI proposals only for new verified completed optical rips requiring review; no backlog sweep by default.",
-    "Uncertain verified movies are safely copied to Intake Review; exact TV catalogue matches and clear movies skip AI.",
-    "Persistent independent per-disc AI work status, with no automatic speculative publication or source deletion.",
-    "Preserve the dedicated updater's host-mounted request and rollback folder across releases."
-  ]
+  "version": "0.25.32",
+  "notes": ["New verified TV box-set rips receive a public episode catalogue check and local AI context automatically.", "Exact identifiers, unique catalogue titles and runtime evidence can publish verified TV episodes without operator intervention.", "Ambiguous tracks remain safe with a standalone episode-mapping review, episode list and exact-edition search link. Original media is retained."]
 }
