@@ -10,6 +10,7 @@ class Config(BaseModel):
     name: str = Field(default="AI Node 1 — MacBook M1", min_length=1, max_length=100)
     base_url: str = Field(max_length=200)
     model: str = Field(min_length=1, max_length=150)
+    on_demand: bool = True
     weekly: bool = False
     auto_apply: bool = False
 
@@ -25,6 +26,7 @@ def call(fn, *args):
 def status():
     return {"config": local_ai.config(), "plans": local_ai.plans(),
             "last_run": db.get_setting_json("local_ai_last_run", {}),
+            "review_requests": local_ai.review_requests(),
             "media": [{"job_id": r["manager_job_id"], "title": r.get("display_title") or r.get("title")}
                       for r in archive.list_media() if r.get("final_dir") and r.get("state") == "complete" and r.get("media_type") in {"movie", "tv"}]}
 

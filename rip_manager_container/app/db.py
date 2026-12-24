@@ -172,6 +172,10 @@ CREATE TABLE IF NOT EXISTS transfer_queue (
     started_at REAL,
     finished_at REAL,
     updated_at REAL NOT NULL,
+    ai_requested INTEGER NOT NULL DEFAULT 0,
+    ai_state TEXT,
+    ai_plan_id TEXT,
+    ai_error TEXT,
     FOREIGN KEY(manager_job_id) REFERENCES jobs_history(manager_job_id) ON DELETE CASCADE
 );
 
@@ -304,6 +308,17 @@ def init_db() -> None:
         ):
             if column not in pending_columns:
                 conn.execute(f"ALTER TABLE pending_intake ADD COLUMN {column} {definition}")
+
+        transfer_columns = _columns(conn, "transfer_queue")
+        for column, definition in (
+            ("ai_requested", "INTEGER NOT NULL DEFAULT 0"),
+            ("ai_state", "TEXT"),
+            ("ai_plan_id", "TEXT"),
+            ("ai_error", "TEXT"),
+        ):
+            if column not in transfer_columns:
+                conn.execute(f"ALTER TABLE transfer_queue ADD COLUMN {column} {definition}")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_transfer_ai ON transfer_queue(ai_state,id)")
 
         for key, value in DEFAULT_SETTINGS.items():
             conn.execute("INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)", (key, value))

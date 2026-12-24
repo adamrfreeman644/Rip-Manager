@@ -38,6 +38,14 @@ if [[ -z "$HOST_PROJECT_DIR" ]]; then
   exit 1
 fi
 export HOST_PROJECT_DIR
+# The currently running updater is authoritative for the update/backups bind.
+# Recreating the Manager must not split requests from the watcher.
+HOST_UPDATE_DIR="$(docker inspect rip-manager-updater --format '{{range .Mounts}}{{if eq .Destination "/updates"}}{{.Source}}{{end}}{{end}}' 2>/dev/null || true)"
+if [[ -z "$HOST_UPDATE_DIR" || "$HOST_UPDATE_DIR" != /* ]]; then
+  log 'ERROR: Could not determine host update directory'
+  exit 1
+fi
+export HOST_UPDATE_DIR
 COMPOSE_PROJECT_NAME="${RIP_MANAGER_COMPOSE_PROJECT_NAME:-rip_manager_container}"
 export COMPOSE_PROJECT_NAME
 compose(){ docker compose --project-name "$COMPOSE_PROJECT_NAME" "$@"; }

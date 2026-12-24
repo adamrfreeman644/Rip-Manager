@@ -17,6 +17,7 @@ def config():
     return {"name": db.get_setting("local_ai_name", "AI Node 1 — MacBook M1"),
             "base_url": db.get_setting("local_ai_url", "http://192.168.1.167:11434"),
             "model": db.get_setting("local_ai_model", "adam-local:latest"),
+            "on_demand": db.get_setting_bool("local_ai_on_demand", True),
             "weekly": db.get_setting_bool("local_ai_weekly"),
             "auto_apply": db.get_setting_bool("local_ai_auto_apply")}
 
@@ -34,6 +35,7 @@ def save_config(value):
     name = str(value.get("name", "AI Node 1 — MacBook M1")).strip()
     if not 1 <= len(name) <= 100: raise ValueError("AI Node name must be 1–100 characters")
     db.set_settings({"local_ai_name": name, "local_ai_url": value["base_url"].rstrip("/"), "local_ai_model": value["model"],
+                     "local_ai_on_demand": int(value.get("on_demand", True)),
                      "local_ai_weekly": int(value["weekly"]), "local_ai_auto_apply": int(value["auto_apply"])})
     return config()
 
@@ -113,9 +115,11 @@ def _safe_name(value):
     return value
 
 
-def propose(job_id):
+def propose(job_id, expected_folder=None):
     with _lock:
         folder, job = _folder(job_id)
+        if expected_folder is not None and folder != expected_folder:
+            raise ValueError("Review location changed; no automatic AI plan created")
         if job.get("media_type") not in {"movie", "tv"}: raise ValueError("Movie and TV video organisation is supported")
         files = _inventory(folder)
         if not files: raise ValueError("No video files found")
@@ -280,11 +284,65 @@ def run_weekly():
     return state
 
 
+def review_requests():
+    return [dict(r) for r in db.query("""SELECT q.id,q.ai_state,q.ai_plan_id,q.ai_error,j.title
+         FROM transfer_queue q JOIN jobs_history j USING(manager_job_id)
+         WHERE q.ai_state IS NOT NULL ORDER BY q.id DESC LIMIT 30""")]
+
+
+def run_next_review():
+    """Process one explicit completion event. Never scan the archive or publish."""
+    if not config()["on_demand"]:
+        return False
+    with db.write() as conn:
+        row = conn.execute("""SELECT q.*,j.title,j.media_type,j.verification_json,j.output_dir
+            FROM transfer_queue q JOIN jobs_history j USING(manager_job_id)
+            WHERE q.ai_state='queued' ORDER BY q.id LIMIT 1""").fetchone()
+        if not row:
+            return False
+        row = dict(row)
+        conn.execute("UPDATE transfer_queue SET ai_state='analysing',ai_error=NULL WHERE id=?", (row["id"],))
+    state, plan_id, error = "skipped", None, None
+    try:
+        import media_intake
+        folder, job = _folder(row["manager_job_id"])
+        review_root = media_intake.root() / "Review"
+        if (row["state"] != "complete" or not row["error"] or not row["ai_requested"]
+                or folder != Path(row["destination_dir"] or "").resolve()
+                or not folder.is_relative_to(review_root.resolve()) or folder == review_root.resolve()):
+            raise ValueError("The disc no longer needs a verified review")
+        verification = json.loads(row["verification_json"] or "{}")
+        expected = {Path(f["file"]).relative_to(row["output_dir"]).as_posix(): int(f["bytes"])
+                    for f in verification.get("files", []) if f.get("ffprobe_ok") and f.get("video_streams")}
+        actual = {f["path"]: f["size"] for f in _inventory(folder)}
+        if not verification.get("ok") or not expected or actual != expected:
+            raise ValueError("Review files do not match the verified disc")
+        plan = propose(row["manager_job_id"], expected_folder=folder)
+        plan_id, state = plan["id"], "review_ready"
+    except Exception as exc:
+        # No retry storm: the files are intact and the operator can use the
+        # existing manual preview if the Mac is offline or evidence is unclear.
+        state, error = "needs_attention", str(exc)[:300]
+    with db.write() as conn:
+        conn.execute("UPDATE transfer_queue SET ai_state=?,ai_plan_id=?,ai_error=? WHERE id=?",
+                     (state, plan_id, error, row["id"]))
+    return True
+
+
 def start():
     global _thread
     _stop.clear()
+    # One restart recovery for an interrupted request; completed/error
+    # requests remain terminal and never make a second model call.
+    with db.write() as conn:
+        conn.execute("UPDATE transfer_queue SET ai_state='queued' WHERE ai_state='analysing'")
     def loop():
-        while not _stop.wait(60):
+        while not _stop.wait(5):
+            try:
+                run_next_review()
+            except Exception:
+                # Keep the independent Mover running even if AI is unavailable.
+                pass
             if not config()["weekly"]: continue
             last = db.get_setting_json("local_ai_last_run", {}).get("started_at", 0)
             if time.time() - last >= 7 * 86400:

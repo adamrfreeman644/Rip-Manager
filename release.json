@@ -1,1 +1,9 @@
-{"version":"0.25.30","notes":["Optional official TMDB catalogue connection for hands-free single TV special publication from the initial disc title and air year.","Require exact series and episode title, existing library series and unique runtime evidence; otherwise preserve the verified disc in review.","A single operator-step publication remains available for unconfigured or inconclusive lookups."]}
+{
+  "version": "0.25.31",
+  "notes": [
+    "On-demand AI proposals only for new verified completed optical rips requiring review; no backlog sweep by default.",
+    "Uncertain verified movies are safely copied to Intake Review; exact TV catalogue matches and clear movies skip AI.",
+    "Persistent independent per-disc AI work status, with no automatic speculative publication or source deletion.",
+    "Preserve the dedicated updater's host-mounted request and rollback folder across releases."
+  ]
+}

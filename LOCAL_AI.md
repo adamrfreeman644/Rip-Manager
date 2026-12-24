@@ -36,3 +36,6 @@ Source and tests are prepared separately from the live installation. Until the b
 ## AI Node naming
 
 The default AI Node is **AI Node 1 — MacBook M1**. Its editable name, address and model are saved together. Rip Nodes read discs; the AI Node runs inference; Rip Manager validates plans and carries out file changes on Byte-Me. The organisation feature is labelled **AI Organisation**. This release configures one AI Node; it does not add multiple-node routing.
+
+## On-demand review (v0.25.31)
+Newly completed verified optical rips that cannot be matched using deterministic track evidence or exact catalogue metadata create one persistent AI proposal request. Clear movie and confirmed special publication skip the model. The Mover remains independent; ambiguous movies and TV are kept in Intake/Review, sources retained. The AI only proposes evidence-backed filenames, never publishes an uncertain disc. Its recent activity appears in AI Organisation. No historical backlog is swept unless the legacy weekly option is deliberately enabled. The default on-demand setting is on; the weekly backlog option is off. If the M1 is unavailable the request needs attention; it is not retried indefinitely.

@@ -77,7 +77,7 @@ def _resolve_paths(job: dict) -> tuple[Path, Path]:
     return source, destination
 
 
-def enqueue(manager_job_id: str) -> bool:
+def enqueue(manager_job_id: str, ai_requested: bool = False) -> bool:
     """Queue only the completion event that called us; never sweep old history."""
     if not db.get_setting_bool("mover_enabled"):
         return False
@@ -87,8 +87,8 @@ def enqueue(manager_job_id: str) -> bool:
     now = time.time()
     with db.write() as conn:
         inserted = conn.execute(
-            "INSERT OR IGNORE INTO transfer_queue(manager_job_id,state,created_at,updated_at) VALUES (?,'queued',?,?)",
-            (manager_job_id, now, now),
+            "INSERT OR IGNORE INTO transfer_queue(manager_job_id,state,created_at,updated_at,ai_requested) VALUES (?,'queued',?,?,?)",
+            (manager_job_id, now, now, int(ai_requested)),
         ).rowcount
     wake()
     return bool(inserted)
@@ -177,6 +177,24 @@ def _verify_destination(destination: Path, digests: dict, owner=None) -> None:
 def _copy_transfer(transfer: dict, job: dict) -> None:
     transfer_id = transfer["id"]
     source, destination = _resolve_paths(job)
+    tv_review = job.get("media_type") == "tv" and job.get("drive") not in {"INTAKE", "RECOVERY"}
+    verified_movie = job.get("media_type") == "movie" and job.get("drive") not in {"INTAKE", "RECOVERY"} and bool((job.get("verification") or {}).get("files"))
+    movie_review = None
+    if verified_movie:
+        try:
+            media_prep.validate_verified_movie(source, job)
+        except media_prep.MovieNeedsReview as exc:
+            # Only the classification stage can be deferred. A failed or changed
+            # rip inventory still raises and cannot be disguised as verified.
+            import media_intake
+            root = Path(db.get_setting("mover_destination_root", "/media")).resolve()
+            review = media_intake.root() / "Review" / "Movies"
+            target = (review / source.name).resolve()
+            if not _under(target, root) or not _under(target, review.resolve()) or _under(target, source) or _under(source, target):
+                raise ValueError("Unsafe movie review destination")
+            movie_review = str(exc)
+            destination = target
+            verified_movie = False
     partial = destination.with_name(f".{destination.name}.partial-{transfer_id}")
     marker_name=".rip-manager-owner.json"
     owner={"transfer_id":transfer_id,"job":job["manager_job_id"],"source":str(source),"destination":str(destination)}
@@ -195,12 +213,8 @@ def _copy_transfer(transfer: dict, job: dict) -> None:
     archive.record_process_event(source, "transfer_started", "running", {
         "destination": str(destination),
     })
-    tv_review = job.get("media_type") == "tv" and job.get("drive") not in {"INTAKE", "RECOVERY"}
-    verified_movie = job.get("media_type") == "movie" and job.get("drive") not in {"INTAKE", "RECOVERY"} and bool((job.get("verification") or {}).get("files"))
-    if verified_movie:
-        media_prep.validate_verified_movie(source, job)
     prep = ({"ok": True, "prepared": 0, "structure_preserved": True}
-            if job.get("drive") in {"INTAKE", "RECOVERY"} or tv_review or verified_movie
+            if job.get("drive") in {"INTAKE", "RECOVERY"} or tv_review or movie_review or verified_movie
             else media_prep.prepare_completed_rip(source, job))
     log.info("Prepared %s before mover transfer: %s", job["manager_job_id"], prep)
     files = _inventory(source)
@@ -274,7 +288,8 @@ def _copy_transfer(transfer: dict, job: dict) -> None:
             original_by_hash.setdefault(digest, []).append(r)
     os.replace(partial, destination)
     (destination/marker_name).unlink()
-    warning = "Verified TV disc held in Intake/Review; episode numbering needs review" if tv_review else None
+    warning = ("Verified TV disc held in Intake/Review; episode numbering needs review" if tv_review
+               else f"Verified movie held in Intake/Review: {movie_review}" if movie_review else None)
     try:
         archive.set_final_dir(job["manager_job_id"], destination)
     except OSError as exc:
@@ -314,12 +329,15 @@ def _copy_transfer(transfer: dict, job: dict) -> None:
         archive.record_process_event(destination, "transfer_finished", "complete", {
             "files": len(files), "bytes": total, "source_removed": source_removed,
         })
-    _set(transfer_id, state="complete", bytes_copied=total, files_copied=len(files),
-         error=warning, finished_at=time.time())
-    if tv_review and warning and warning.startswith("Verified TV disc held"):
-        # The verified review copy is complete. If a user-configured catalogue
-        # finds one exact match, publish without another operator step.
-        _set(transfer_id,state="publishing")
+    tv_pending = bool(tv_review and warning and warning.startswith("Verified TV disc held"))
+    movie_pending = bool(movie_review and warning and warning.startswith("Verified movie held"))
+    ai_enabled = bool(transfer.get("ai_requested") and db.get_setting_bool("local_ai_on_demand", True)
+                      and (job.get("verification") or {}).get("ok") and (job.get("verification") or {}).get("files"))
+    _set(transfer_id, state="publishing" if tv_pending else "complete", bytes_copied=total, files_copied=len(files),
+         error=warning, finished_at=time.time(), ai_state="queued" if movie_pending and ai_enabled else None)
+    if tv_pending:
+        # First consult exact catalogue evidence; AI is a fallback only for a
+        # verified review copy, and never holds up an independent Mover job.
         try:
             import tv_specials
             result=tv_specials.automatically_publish(transfer_id, job)
@@ -328,7 +346,8 @@ def _copy_transfer(transfer: dict, job: dict) -> None:
         except (OSError,ValueError,KeyError,TypeError) as exc:
             warning=f"TV disc verified; episode match needs review: {exc}"
         finally:
-            _set(transfer_id,state="complete",error=warning,finished_at=time.time())
+            _set(transfer_id,state="complete",error=warning,finished_at=time.time(),
+                 ai_state="queued" if warning and ai_enabled else None)
 
 
 def _next() -> Optional[dict]:
