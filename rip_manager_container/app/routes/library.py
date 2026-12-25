@@ -75,6 +75,13 @@ def inventory_metadata(title:str, media_type:str="movie"):
     if not title.strip() or len(title)>500:return {"years":[]}
     years={}
     key=inventory_reconcile.key(title)
+    for row in inventory.all_items():
+        if not row.get("physical_confirmed") or row.get("media_type")!=media_type or inventory_reconcile.key(inventory_reconcile.base_title(row))!=key:continue
+        if row.get("year"):
+            years.setdefault(int(row["year"]),set()).add(row.get("year_source") or "Physical list")
+        elif row.get("year_candidates"):
+            for y in row["year_candidates"].get("years",[]):
+                years.setdefault(y,set()).add("IMDb candidate (verify edition)")
     for row in db.query("SELECT DISTINCT title,year,media_type FROM jobs_history WHERE year IS NOT NULL AND title IS NOT NULL"):
         if row["media_type"]==media_type and inventory_reconcile.key(row["title"])==key:
             try:years.setdefault(int(row["year"]),set()).add("Rip Manager history")
@@ -86,6 +93,28 @@ def inventory_metadata(title:str, media_type:str="movie"):
                 years.setdefault(item["ProductionYear"],set()).add("Jellyfin")
     except Exception:pass
     return {"years":[{"year":y,"sources":sorted(src)} for y,src in sorted(years.items())]}
+
+class InventoryYearCandidate(BaseModel):
+    entry_id: int
+    title: str
+    media_type: str
+    year: Optional[int] = None
+    candidate_years: list[int] = []
+    imdb_ids: list[str]
+
+class InventoryYearImport(BaseModel):
+    source: str
+    entries: list[InventoryYearCandidate]
+    preview: bool = True
+
+@router.post("/inventory/year-candidates")
+def import_inventory_years(req: InventoryYearImport):
+    from fastapi import HTTPException
+    if req.source != inventory.YEAR_IMPORT_SOURCE:
+        raise HTTPException(422,"Unexpected metadata source")
+    try:
+        return inventory.import_year_candidates([e.model_dump() for e in req.entries],req.preview)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
 
 class InventoryEnrichment(BaseModel):
     enabled: bool

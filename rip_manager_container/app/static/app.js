@@ -706,7 +706,7 @@ function lookupReleaseText(match) {
     }
     return String(fullDate);
   }
-  return match.year ? String(match.year) : "Release date unknown";
+  return match.year ? String(match.year) : match.year_candidates?.length ? "Possible: "+match.year_candidates.join(", ")+" (check case)" : "Release date unknown";
 }
 
 function lookupGoogleUrl(match) {
@@ -769,7 +769,7 @@ function showBarcodeMatches(matches) {
       match.position ? `Row ${match.position}` : "",
     ].filter(Boolean).join(" · ");
     const confidence = match.confidence != null && match.confidence !== "" ? `${match.confidence}%` : "";
-    const source = [match.source || "", confidence].filter(Boolean).join(" · ");
+    const source = [match.source || "", confidence,match.year_source,match.year_attribution].filter(Boolean).join(" · ");
 
     return `<div class="lookup-result">
       <button class="barcode-match lookup-result-select" type="button" data-barcode-match="${index}">

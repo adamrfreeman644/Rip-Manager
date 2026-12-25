@@ -241,7 +241,7 @@ async def lookup_upc(code: str):
     if barcode:
         for row in inventory.search(code):
             if row["barcode"]!=barcode or row["media_type"] not in ("movie","tv","music","audiobook"):continue
-            local.append({"source":"Physical list (check case)","title":row["title"],"raw_title":row["title"],"year":row.get("year"),"media_type":row["media_type"],"confidence":None,"shelf":row["shelf"],"position":row["position"],"format":row["format"],"season":row.get("season"),"disc":row.get("disc")})
+            local.append({"source":"Physical list (check case)","title":row["title"],"raw_title":row["title"],"year":row.get("year"),"year_source":row.get("year_source"),"year_candidates":(row.get("year_candidates") or {}).get("years",[]),"year_attribution":(row.get("year_candidates") or {}).get("source"),"media_type":row["media_type"],"confidence":None,"shelf":row["shelf"],"position":row["position"],"format":row["format"],"season":row.get("season"),"disc":row.get("disc")})
     result=await upc.lookup(code)
     if local:
         result["matches"]=local+list(result.get("matches") or [])

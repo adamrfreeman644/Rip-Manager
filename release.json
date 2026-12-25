@@ -1,8 +1,7 @@
 {
-  "version": "0.25.36",
+  "version": "0.25.37",
   "notes": [
-    "Physical inventory reconciles against complete metadata-only Jellyfin movie/series catalogue; exact movie title and adequate resolution matches leave To rip without deleting physical records. TV, edition and quality uncertainties stay visible.",
-    "Scanner-first Add Disc and Edit Disc use existing barcode lookup and optional exact title year lookup from Jellyfin and Rip Manager history; shared barcode duplicates require confirmation. Save and scan the next disc without starting a rip.",
-    "Hourly metadata check and manual Check Jellyfin button, with reversible Keep in To rip override. Google Sheet remains untouched."
+    "Import locally matched personal-use IMDb release years after preview; only missing years are filled and ambiguity remains a suggestion. Source attribution shown on records.",
+    "Show persisted OMDb progress after refreshing the physical list."
   ]
 }
