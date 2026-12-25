@@ -117,3 +117,64 @@ def test_ocr_extracts_printed_evidence(tmp_path,monkeypatch):
     monkeypatch.setattr(a.subprocess,'run',lambda cmd,**kw:NS(returncode=0,stdout='5051892010221' if cmd[0]=='zbarimg' else 'Example Show Season 2'))
     r=a._ocr([b'\x89PNG\r\n\x1a\nrest'])
     assert 'Barcode decoder: 5051892010221' in r and 'Example Show Season 2' in r
+
+@pytest.mark.parametrize('message',[
+    'what has been added to jellyfin today?',
+    'can you speak in simple english, with few words',
+    'whats happening at the moment?',
+    'what happened to B?',
+    'did you eject B yesterday?',
+    'why did the rip fail on drive D?',
+    'what about yesterday?',
+    'could I rip Scrubs tomorrow?',
+    'do not eject B',
+    'what is the weather?',
+    'thanks',
+])
+def test_questions_are_never_action_intents(message):
+    assert a._read_only(message,(),None)
+
+@pytest.mark.parametrize('message',['Eject B and D','Scrubs is in drive A, season 1 disc 2','A is Mr Stink','Please rip Example in C'])
+def test_explicit_current_actions_still_route_to_guarded_parser(message):
+    assert not a._read_only(message,(),None)
+
+def test_natural_question_never_invokes_action_parser(mocked,monkeypatch):
+    calls,_=mocked
+    monkeypatch.setattr(a,'_model',lambda *_:pytest.fail('action parser called for question'))
+    monkeypatch.setattr(a,'_local_facts',lambda:('All drives idle.',[]))
+    monkeypatch.setattr(a.assistant_context,'history',lambda _:[])
+    monkeypatch.setattr(a.assistant_context,'record',lambda *a:None)
+    monkeypatch.setattr(a.assistant_jellyfin,'facts',lambda *a:{'state':'not requested'})
+    monkeypatch.setattr(a,'_natural_chat',lambda *_:'Nothing is ripping at the moment.')
+    assert asyncio.run(a.reply('x','whats happening at the moment?'))=={'reply':'Nothing is ripping at the moment.'}
+    assert not calls
+
+def test_style_request_is_friendly_and_short(mocked):
+    calls,_=mocked
+    r=asyncio.run(a.reply('x','can you speak in simple english, with few words'))
+    assert 'simple' in r['reply'] and not r.get('confirmation') and not calls
+
+def test_jellyfin_question_reports_unconnected_not_guessed(mocked,monkeypatch):
+    calls,_=mocked
+    monkeypatch.setattr(a,'_local_facts',lambda:('All drives idle.',[]))
+    monkeypatch.setattr(a.assistant_jellyfin,'facts',lambda *a:{'state':'not connected'})
+    monkeypatch.setattr(a,'_model',lambda *_:pytest.fail('action parser invoked'))
+    r=asyncio.run(a.reply('x','what has been added to jellyfin today?'))
+    assert "can't confirm" in r['reply'] and not r.get('confirmation') and not calls
+
+def test_followup_remembers_context_without_reusing_confirmation(mocked,monkeypatch):
+    calls,_=mocked
+    records=[]
+    monkeypatch.setattr(a.assistant_context,'record',lambda scope,msg,reply:records.extend([{'role':'user','text':msg},{'role':'assistant','text':reply}]))
+    monkeypatch.setattr(a.assistant_context,'history',lambda s:list(records))
+    monkeypatch.setattr(a,'_local_facts',lambda:('All drives idle.',[{'title':'Example','rip':'complete'}]))
+    monkeypatch.setattr(a.assistant_jellyfin,'facts',lambda *a:{'state':'not requested'})
+    def respond(msg,history,current,jobs,jf):
+        assert any('Example' in h['text'] for h in history)
+        return 'Example is the title we were discussing.'
+    monkeypatch.setattr(a,'_natural_chat',respond)
+    async def run():
+        r=await a.reply('x','Example in A 2010 movie');assert r.get('confirmation')
+        r=await a.reply('x','what about that one?');assert 'Example' in r['reply'] and not r.get('confirmation')
+        assert 'no matching' in (await a.reply('x','yes'))['reply'] and not calls
+    asyncio.run(run())

@@ -82,6 +82,16 @@ CREATE TABLE IF NOT EXISTS jobs_history (
     updated_at REAL NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS assistant_conversation (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope TEXT NOT NULL,
+    role TEXT NOT NULL CHECK(role IN ('user','assistant')),
+    text TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_assistant_conversation_scope ON assistant_conversation(scope,id);
+CREATE INDEX IF NOT EXISTS idx_assistant_conversation_expiry ON assistant_conversation(created_at);
+
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     node_id TEXT,

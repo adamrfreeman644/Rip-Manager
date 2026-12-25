@@ -4,7 +4,8 @@ import base64, hashlib, ipaddress
 from urllib.parse import urlsplit
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
-import auth, db, rip_assistant, discord_assistant
+import auth, db, rip_assistant, discord_assistant, assistant_jellyfin
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from config import SESSION_COOKIE
 
 router=APIRouter(prefix='/api/assistant',tags=['assistant'])
@@ -43,6 +44,7 @@ class AssistantSettings(BaseModel):
     node_id:str=Field(default='',max_length=80)
     text_url:str=Field(default='',max_length=200)
     vision_url:str=Field(default='',max_length=200)
+    timezone:str=Field(default='Europe/London',max_length=80)
 
 
 def _url(value):
@@ -58,14 +60,16 @@ def _url(value):
 @router.get('/settings')
 def settings(request:Request):
     _owner(request)
-    return {**rip_assistant.settings(),'nodes':rip_assistant._visible_nodes(),'discord':discord_assistant.config()}
+    return {**rip_assistant.settings(),'nodes':rip_assistant._visible_nodes(),'discord':discord_assistant.config(),'jellyfin':assistant_jellyfin.config()}
 
 
 @router.put('/settings')
 def save(req:AssistantSettings,request:Request):
     _owner(request)
     if req.node_id and req.node_id not in {n['id'] for n in rip_assistant._visible_nodes()}:raise HTTPException(422,'Unknown physical node')
-    db.set_settings({'assistant_model':req.model,'assistant_vision_model':req.vision_model,'assistant_node_id':req.node_id,'assistant_text_url':_url(req.text_url),'assistant_vision_url':_url(req.vision_url)})
+    try:ZoneInfo(req.timezone)
+    except (ZoneInfoNotFoundError,ValueError):raise HTTPException(422,'Use a valid IANA time zone, e.g. Europe/London') from None
+    db.set_settings({'assistant_timezone':req.timezone,'assistant_model':req.model,'assistant_vision_model':req.vision_model,'assistant_node_id':req.node_id,'assistant_text_url':_url(req.text_url),'assistant_vision_url':_url(req.vision_url)})
     return settings(request)
 
 
@@ -83,3 +87,24 @@ def discord_settings(req:DiscordSettings,request:Request):
     _owner(request)
     try:return discord_assistant.save(req.model_dump())
     except ValueError as e:raise HTTPException(422,str(e)) from None
+
+
+class JellyfinStart(BaseModel):
+    url:str=Field(min_length=1,max_length=200)
+
+@router.post('/jellyfin/start')
+def jellyfin_start(req:JellyfinStart,request:Request):
+    key=_owner(request)
+    try:return assistant_jellyfin.start(key,req.url)
+    except Exception:raise HTTPException(422,'Cannot start Jellyfin Quick Connect; check the local URL and Quick Connect setting.') from None
+
+@router.post('/jellyfin/check')
+def jellyfin_check(request:Request):
+    key=_owner(request)
+    try:return assistant_jellyfin.check(key)
+    except Exception:raise HTTPException(422,'Jellyfin pairing could not be completed; check the code and ordinary account.') from None
+
+@router.post('/jellyfin/disconnect')
+def jellyfin_disconnect(request:Request):
+    key=_owner(request)
+    return assistant_jellyfin.forget(key)
