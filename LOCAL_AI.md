@@ -1,5 +1,7 @@
 # Local Mac AI organiser
 
+> Current as of 0.25.37. New verified ambiguous rips are queued on demand by default; the legacy weekly backlog option is disabled by default. See the latest on-demand review, TV catalogue and conversational assistant sections below. The original setup/validation notes describe earlier releases.
+
 This adds `/local-ai` to Rip Manager. It talks to Ollama at `http://192.168.1.167:11434` using `adam-local:latest`. It uses the existing controller PIN session; unlock the main Manager page before opening the organiser. No additional account or cloud API key is required.
 
 ## Setup after installing this branch
@@ -9,8 +11,8 @@ This adds `/local-ai` to Rip Manager. It talks to Ollama at `http://192.168.1.16
 3. Open **AI Organisation** from Settings or the main menu, or `/local-ai` on the Manager address.
 4. Save the Mac address and model, then press **Test Mac connection**.
 5. Select one archived disc, create a preview, inspect the renames, and apply it. **Undo file changes** reverses the recorded renames if the files have not since changed.
-6. Enable **Check up to 20 unprocessed disc folders every seven days**. The first pass starts within a minute; subsequent passes start no more often than every seven days. Missed passes wait until the Manager is running. This is separate from Librarium's Sunday schedules.
-7. Enable **Automatically apply evidence-backed plans** if desired. Ambiguous plans remain available for review. Failed/unavailable Mac connections are recorded in the last-run status, with the next automatic attempt seven days later.
+6. Leave the legacy weekly backlog option off unless explicitly wanted; newly verified ambiguous rips use on-demand review by default.
+7. Enable **Automatically apply evidence-backed plans** if desired. Ambiguous plans remain available for review. Failed or unavailable AI connections are recorded in the recent activity for attention.
 
 ## What it does
 
@@ -27,7 +29,7 @@ Renames use hard links followed by unlinking the old name, keeping media bytes u
 
 ## Deployment status
 
-Source and tests are prepared separately from the live installation. Until the branch is installed on Byte-Me, the live Manager has none of these new organiser controls. The existing verified Mover is unchanged.
+The organiser is included in the current repository release. Verify the installed Manager version with `/api/info`; source changes alone are not evidence that a particular deployment has been updated. The verified Mover remains independent.
 
 ## Validation
 
