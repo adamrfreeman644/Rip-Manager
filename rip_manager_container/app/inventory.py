@@ -72,6 +72,7 @@ def search(q="",media_type="",status=""):
         if status=="to_rip" and not to_rip(x):continue
         if status=="in_jellyfin" and (x.get("jellyfin") or {}).get("state")!="covered":continue
         if status=="jellyfin_review" and not ((x.get("jellyfin") or {}).get("state")=="review" and to_rip(x)):continue
+        if status=="year_review" and not (x["physical_confirmed"] and not x.get("year") and (x.get("year_candidates") or {}).get("years")):continue
         if status=="review" and x["physical_confirmed"]:continue
         if status=="ripped" and not (x["ripped"] or x["byte_me"]):continue
         if status=="not_requested" and x["need"] is not False:continue
@@ -108,7 +109,8 @@ def save_entry(data,entry_id=None,allow_duplicate=False):
         row.update(sheet_row=entry_id,title=title,original_upc=code,barcode=barcode,physical_confirmed=True)
         if not existing:row["source"]="manual"
         if row.get("year") and row.get("year")!=old.get("year"):row["year_source"]="User confirmed"
-        if row.get("title")!=old.get("title"):row.pop("year_attempt",None)
+        if any(row.get(k)!=old.get(k) for k in ("title","media_type")):
+            row.pop("year_attempt",None);row.pop("year_candidates",None)
         if not row.get("year"):row.pop("year_source",None)
         if data.get("jellyfin_keep") is not None:row["jellyfin_keep"]=bool(data["jellyfin_keep"])
         # A changed title/year/format invalidates stale evidence.
@@ -123,3 +125,51 @@ def keep_entry(entry_id,keep):
         row=json.loads(existing["data_json"]);row["jellyfin_keep"]=bool(keep)
         conn.execute("UPDATE disc_inventory SET data_json=? WHERE sheet_row=?",(json.dumps(row,ensure_ascii=False),entry_id))
     return get_item(f"inventory:{entry_id}")
+
+
+YEAR_IMPORT_SOURCE = "IMDb personal-use title.basics dataset"
+YEAR_ATTRIBUTION = "Information courtesy of IMDb (https://www.imdb.com). Used with permission."
+
+def import_year_candidates(entries, preview=True):
+    """Fill only missing years and store alternative year suggestions, never alter disc identity."""
+    if not entries or len(entries)>2000:
+        raise ValueError("Choose 1–2000 metadata entries")
+    ids=set()
+    for entry in entries:
+        if entry["entry_id"] in ids:raise ValueError("Duplicate inventory record in metadata file")
+        ids.add(entry["entry_id"])
+        years=entry.get("candidate_years") or []
+        if len(years)>5 or len(years)!=len(set(years)) or any(not isinstance(y,int) or not 1880<=y<=2100 for y in years):
+            raise ValueError("Invalid candidate years")
+        year=entry.get("year")
+        if year is not None and (not 1880<=year<=2100 or years and years!=[year]):
+            raise ValueError("A confirmed candidate must have one unambiguous year")
+        imdb_ids=entry.get("imdb_ids") or []
+        if not imdb_ids or len(imdb_ids)>10 or any(not re.fullmatch(r"tt[0-9]{7,12}",x) for x in imdb_ids):
+            raise ValueError("Missing or invalid IMDb title reference")
+    counts={"submitted":len(entries),"years_added":0,"suggestions_added":0,"already_known":0,"changed_or_missing":0,"unchanged":0}
+    with db.write() as conn:
+        for entry in entries:
+            r=conn.execute("SELECT data_json FROM disc_inventory WHERE sheet_row=?",(entry["entry_id"],)).fetchone()
+            if not r:
+                counts["changed_or_missing"]+=1;continue
+            row=json.loads(r["data_json"])
+            if not row.get("physical_confirmed") or row.get("title")!=entry["title"] or row.get("media_type")!=entry["media_type"]:
+                counts["changed_or_missing"]+=1;continue
+            if row.get("year"):
+                counts["already_known"]+=1;continue
+            year=entry.get("year");years=entry.get("candidate_years") or []
+            evidence={"source":YEAR_ATTRIBUTION,"years":years or ([year] if year else []),"imdb_ids":entry["imdb_ids"]}
+            if year is not None:
+                row["year"]=year
+                row["year_source"]="IMDb unique title year (verify edition)"
+                row["year_candidates"]=evidence
+                counts["years_added"]+=1
+            elif years and row.get("year_candidates")!=evidence:
+                row["year_candidates"]=evidence
+                counts["suggestions_added"]+=1
+            else:
+                counts["unchanged"]+=1;continue
+            if not preview:
+                conn.execute("UPDATE disc_inventory SET data_json=? WHERE sheet_row=?",(json.dumps(row,ensure_ascii=False),entry["entry_id"]))
+    return counts|{"preview":preview,"attribution":YEAR_ATTRIBUTION}

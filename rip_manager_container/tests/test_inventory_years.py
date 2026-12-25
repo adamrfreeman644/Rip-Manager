@@ -27,3 +27,18 @@ def test_explicit_and_local_year_source(tmp_path,monkeypatch):
     result=rec.check()
     assert result["years_added"]==1
     assert inv.get_item(r["id"])["year"]==2012
+
+def test_ambiguous_candidates_are_not_guessed_by_omdb(tmp_path,monkeypatch):
+    db=fresh(tmp_path,monkeypatch)
+    import inventory as inv
+    from test_inventory_reconcile import entry
+    a=inv.save_entry(entry(title="Ambiguous film",original_upc=""))
+    b=inv.save_entry(entry(title="Other film",original_upc=""))
+    import json
+    with db.write() as c:
+        for row in (a,b):
+            r=c.execute("SELECT data_json FROM disc_inventory WHERE sheet_row=?",(row["sheet_row"],)).fetchone()
+            x=json.loads(r["data_json"]);x["jellyfin"]={"checked_at":100}
+            if row==a:x["year_candidates"]={"years":[1985,2001]}
+            c.execute("UPDATE disc_inventory SET data_json=? WHERE sheet_row=?",(json.dumps(x),row["sheet_row"]))
+    assert years._next()[0]["title"]=="Other film"

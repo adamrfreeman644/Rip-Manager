@@ -41,6 +41,8 @@ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     else if(p==='/api/collection'){if(url.searchParams.get('q')==='progress check')await wait(600);data={items:Array.from({length:30},(_,i)=>({...physical,id:i+1})),indexing:false}}
     else if(p==='/api/collection/inventory')data={items:[invRow],years:1,physical_total:1};
     else if(decodeURIComponent(p)==='/api/collection/inventory:2')data=invRow;
+    else if(p==='/api/collection/inventory/enrichment')data={enabled:true,configured:true,today:2,limit:60};
+    else if(p==='/api/collection/inventory/year-candidates')data={years_added:1,suggestions_added:0,already_known:0,changed_or_missing:0,unchanged:0};
     else if(p==='/api/collection/inventory/metadata')data={years:[{year:2012,sources:['Jellyfin']}]};
     else if(p.startsWith('/lookup/upc/'))data={found:true,matches:[{title:'Fixture film',year:2012,media_type:'movie',source:'Fixture'}]};
     else if(p==='/api/collection/inventory/entry')data={...invRow,...req.postDataJSON(),sheet_row:10002};
@@ -119,7 +121,14 @@ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     assert.equal(await page.inputValue('#entryTitle'),'Fixture film');assert.equal(await page.inputValue('#entryYear'),'2012');
     await page.click('#entrySave');await page.waitForFunction(()=>document.querySelector('#entryMatches').textContent.includes('Saved Fixture film'));
     assert(requests.some(r=>r.path==='/api/collection/inventory/entry'&&r.method==='POST'));
-    await page.click('#inventoryEntryClose');await page.selectOption('#libraryView','');await page.waitForSelector('[data-library-id="1"]');
+    await page.click('#inventoryEntryClose');
+    await page.click('#libraryMore');await page.click('#inventoryYearsToggle');
+    await page.setInputFiles('#inventoryYearsFile',{name:'synthetic.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({source:'IMDb personal-use title.basics dataset',entries:[{entry_id:2,title:'Fixture film',media_type:'movie',year:2012,candidate_years:[2012],imdb_ids:['tt0123456']}]}))});
+    await page.click('#inventoryYearsPreview');await page.waitForFunction(()=>!document.querySelector('#inventoryYearsApply').disabled);
+    assert((await page.textContent('#inventoryYearsState')).includes('1 missing years'));
+    await page.click('#inventoryYearsApply');await page.waitForFunction(()=>document.querySelector('#inventoryYearsState').textContent.includes('Applied'));
+    assert(requests.some(r=>r.path==='/api/collection/inventory/year-candidates'&&r.method==='POST'));
+    await page.click('#libraryMoreClose');await page.selectOption('#libraryView','');await page.waitForSelector('[data-library-id="1"]');
    }
    await navigate('mover');await page.waitForSelector('[data-recovery-analyse]');
    await page.locator('[data-retry="1"]').evaluate(button=>{button.click();button.click()});

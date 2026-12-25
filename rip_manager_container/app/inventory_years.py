@@ -15,7 +15,7 @@ def _next():
     if not any((x.get("jellyfin") or {}).get("checked_at") for x in rows):return None
     candidates=[]
     for r in rows:
-        if not r.get("physical_confirmed") or r.get("year") or r.get("media_type") not in {"movie","tv"} or r.get("year_attempt"):continue
+        if not r.get("physical_confirmed") or r.get("year") or r.get("media_type") not in {"movie","tv"} or r.get("year_attempt") or len((r.get("year_candidates") or {}).get("years",[]))>1:continue
         title=base_title(r)
         if not title or len(title)>150 or re.search(r"(?i)\b(?:collection|box ?set|trilogy|double bill|edition|cut|vol(?:ume)?\s+\d|lots)\b",title) or "/" in title:continue
         candidates.append((r,title))

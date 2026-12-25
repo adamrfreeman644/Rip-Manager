@@ -35,8 +35,8 @@ class InventoryImport(BaseModel):
 @router.get("/inventory")
 def list_inventory(q: str="", media_type: str="", status: str=""):
     from db import query_one
-    checked=query_one("SELECT MAX(json_extract(data_json,'$.jellyfin.checked_at')) AS checked, SUM(CASE WHEN json_extract(data_json,'$.year') IS NOT NULL THEN 1 ELSE 0 END) AS years, COUNT(*) AS total FROM disc_inventory WHERE json_extract(data_json,'$.physical_confirmed')=1")
-    return {"items":inventory.search(q,media_type,status),"last_checked":checked["checked"] if checked else None,"years":checked["years"] if checked else 0,"physical_total":checked["total"] if checked else 0}
+    checked=query_one("SELECT MAX(json_extract(data_json,'$.jellyfin.checked_at')) AS checked, SUM(CASE WHEN json_extract(data_json,'$.year') IS NOT NULL THEN 1 ELSE 0 END) AS years, SUM(CASE WHEN json_extract(data_json,'$.year') IS NULL AND json_array_length(json_extract(data_json,'$.year_candidates.years'))>0 THEN 1 ELSE 0 END) AS year_review, COUNT(*) AS total FROM disc_inventory WHERE json_extract(data_json,'$.physical_confirmed')=1")
+    return {"items":inventory.search(q,media_type,status),"last_checked":checked["checked"] if checked else None,"years":checked["years"] if checked else 0,"physical_total":checked["total"] if checked else 0,"year_review":checked["year_review"] if checked else 0}
 
 @router.post("/inventory")
 def import_inventory(req: InventoryImport):
@@ -75,6 +75,13 @@ def inventory_metadata(title:str, media_type:str="movie"):
     if not title.strip() or len(title)>500:return {"years":[]}
     years={}
     key=inventory_reconcile.key(title)
+    for row in inventory.all_items():
+        if not row.get("physical_confirmed") or row.get("media_type")!=media_type or inventory_reconcile.key(inventory_reconcile.base_title(row))!=key:continue
+        if row.get("year"):
+            years.setdefault(int(row["year"]),set()).add(row.get("year_source") or "Physical list")
+        elif row.get("year_candidates"):
+            for y in row["year_candidates"].get("years",[]):
+                years.setdefault(y,set()).add("IMDb candidate (verify edition)")
     for row in db.query("SELECT DISTINCT title,year,media_type FROM jobs_history WHERE year IS NOT NULL AND title IS NOT NULL"):
         if row["media_type"]==media_type and inventory_reconcile.key(row["title"])==key:
             try:years.setdefault(int(row["year"]),set()).add("Rip Manager history")
@@ -86,6 +93,28 @@ def inventory_metadata(title:str, media_type:str="movie"):
                 years.setdefault(item["ProductionYear"],set()).add("Jellyfin")
     except Exception:pass
     return {"years":[{"year":y,"sources":sorted(src)} for y,src in sorted(years.items())]}
+
+class InventoryYearCandidate(BaseModel):
+    entry_id: int
+    title: str
+    media_type: str
+    year: Optional[int] = None
+    candidate_years: list[int] = []
+    imdb_ids: list[str]
+
+class InventoryYearImport(BaseModel):
+    source: str
+    entries: list[InventoryYearCandidate]
+    preview: bool = True
+
+@router.post("/inventory/year-candidates")
+def import_inventory_years(req: InventoryYearImport):
+    from fastapi import HTTPException
+    if req.source != inventory.YEAR_IMPORT_SOURCE:
+        raise HTTPException(422,"Unexpected metadata source")
+    try:
+        return inventory.import_year_candidates([e.model_dump() for e in req.entries],req.preview)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
 
 class InventoryEnrichment(BaseModel):
     enabled: bool
