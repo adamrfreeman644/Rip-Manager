@@ -1327,3 +1327,5 @@ button:disabled{cursor:default;opacity:.6}
 
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .drive-state{font-size:clamp(6px,8cqh,11px)}
+
+#inventoryActions[hidden]{display:none!important}#inventoryActions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}#inventoryEntryModal input:disabled,#inventoryEntryModal select:disabled,#inventoryEntryModal textarea:disabled{opacity:1;cursor:default}#inventoryEntryModal #entryMatches .library-title-row{width:100%;margin:6px 0;text-align:left}

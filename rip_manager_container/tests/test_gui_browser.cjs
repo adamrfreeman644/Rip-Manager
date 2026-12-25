@@ -26,9 +26,9 @@ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
    await page.addInitScript(()=>window.addEventListener('unhandledrejection',e=>{throw e.reason}));
    await page.route('**/*',async route=>{
     const req=route.request(),url=new URL(req.url()),p=url.pathname;
-    if(p.startsWith('/static/')||(!p.startsWith('/api/')&&!p.startsWith('/archive/')&&!p.startsWith('/updates/')&&!p.startsWith('/nodes/')&&!['/auth/status','/settings','/overview','/drives','/jobs','/system/stats','/events'].includes(p)))return route.continue();
+    if(p.startsWith('/static/')||(!p.startsWith('/api/')&&!p.startsWith('/archive/')&&!p.startsWith('/updates/')&&!p.startsWith('/nodes/')&&!p.startsWith('/lookup/')&&!['/auth/status','/settings','/overview','/drives','/jobs','/system/stats','/events'].includes(p)))return route.continue();
     requests.push({path:p,method:req.method(),body:req.postDataJSON(),query:url.searchParams.toString()});
-    let data=[];
+    let data=[];const invRow={id:'inventory:2',sheet_row:2,title:'Fixture film',year:2012,need:true,physical_confirmed:true,media_type:'movie',format:'DVD',shelf:'5',position:'4',original_upc:'5050629062014',ownership:'inventory',location_status:'To rip'};
     if(p==='/auth/status')data={authenticated:true};
     else if(p==='/api/info')data={version:'test'};
     else if(p==='/settings')data=settings;
@@ -39,6 +39,11 @@ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     else if(p==='/overview')data={nodes:[],settings};
     else if(p==='/events')data=[];
     else if(p==='/api/collection'){if(url.searchParams.get('q')==='progress check')await wait(600);data={items:Array.from({length:30},(_,i)=>({...physical,id:i+1})),indexing:false}}
+    else if(p==='/api/collection/inventory')data={items:[invRow],years:1,physical_total:1};
+    else if(p==='/api/collection/inventory:2')data=invRow;
+    else if(p==='/api/collection/inventory/metadata')data={years:[{year:2012,sources:['Jellyfin']}]};
+    else if(p.startsWith('/lookup/upc/'))data={found:true,matches:[{title:'Fixture film',year:2012,media_type:'movie',source:'Fixture'}]};
+    else if(p==='/api/collection/inventory/entry')data={...invRow,...req.postDataJSON(),sheet_row:10002};
     else if(p==='/api/collection/maintenance')data={status:'complete',kind:'index',result:{manifests_found:30,database_updated:30,skipped:0}};
     else if(p==='/archive/media')data=[physical];
     else if(p.endsWith('/text')&&req.method()==='PUT')return route.fulfill({status:422,json:{detail:'Storage disconnected'}});
@@ -102,6 +107,20 @@ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
    await navigate('stats');await page.waitForURL('**/stats');await page.goBack();await page.waitForSelector('#libraryOverlay:not(.hidden)');await page.waitForFunction(()=>document.querySelector('#libraryResults').getAttribute('aria-busy')==='false');
    assert.equal(await page.inputValue('#librarySearch'),'progress check');assert.equal(await page.inputValue('#libraryMediaType'),'movie');assert.equal(await page.locator('#libraryResults').evaluate(el=>el.scrollTop),libraryScroll,'Back restores result scroll');
 
+   if(viewport.width===390){
+    await page.selectOption('#libraryView','physical');await page.waitForSelector('[data-library-id="inventory:2"]');
+    await page.click('[data-library-id="inventory:2"]');await page.waitForSelector('#inventoryEntryModal:not(.hidden)');
+    assert(!(await page.locator('#entryTitle').isEnabled()),'Existing physical disc opens read-only');
+    assert(await page.locator('#entryEdit').isVisible());assert(!(await page.locator('#entrySave').isVisible()));
+    await page.click('#entryEdit');assert(await page.locator('#entryTitle').isEnabled());assert(await page.locator('#entrySave').isVisible());await page.click('#inventoryEntryClose');
+    await page.click('#inventoryAdd');await page.waitForSelector('#entryScan:not(.hidden)');assert.equal(await page.locator('#entryBarcode').getAttribute('inputmode'),'none');
+    await page.fill('#entryBarcode','5050629062014');await page.press('#entryBarcode','Enter');await page.waitForSelector('[data-entry-match]');
+    await page.click('[data-entry-match]');await page.waitForSelector('#entryDetails:not(.hidden)');
+    assert.equal(await page.inputValue('#entryTitle'),'Fixture film');assert.equal(await page.inputValue('#entryYear'),'2012');
+    await page.click('#entrySave');await page.waitForFunction(()=>document.querySelector('#entryMatches').textContent.includes('Saved Fixture film'));
+    assert(requests.some(r=>r.path==='/api/collection/inventory/entry'&&r.method==='POST'));
+    await page.click('#inventoryEntryClose');await page.selectOption('#libraryView','');await page.waitForSelector('[data-library-id="1"]');
+   }
    await navigate('mover');await page.waitForSelector('[data-recovery-analyse]');
    await page.locator('[data-retry="1"]').evaluate(button=>{button.click();button.click()});
    await page.waitForSelector('#moverActionState[data-phase="error"]');assert((await page.textContent('#moverActionState')).includes('Storage offline'));assert.equal(retryCalls,1,'duplicate retry queues only one request');const retryMessage=await page.locator('#moverActionState').boundingBox();assert(retryMessage.y>=0&&retryMessage.y+retryMessage.height<=viewport.height,'retry failure remains visible on a long list');if(viewport.width===390){fs.mkdirSync('gui-test-artifacts',{recursive:true});await page.screenshot({path:'gui-test-artifacts/action-feedback.png'});}assert(await page.locator('[data-retry="1"]').isEnabled());

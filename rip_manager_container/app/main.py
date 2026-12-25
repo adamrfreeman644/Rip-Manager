@@ -6,6 +6,7 @@ Start with:
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import signal
@@ -27,6 +28,8 @@ import mover
 import downloads
 import local_ai
 import discord_assistant
+import inventory_reconcile
+import inventory_years
 import simulator_node
 from routes import ROUTERS
 
@@ -49,8 +52,16 @@ async def lifespan(_: FastAPI):
     downloads.start()
     local_ai.start()
     discord_assistant.start()
+    inventory_check=asyncio.create_task(inventory_reconcile.periodic())
+    year_check=asyncio.create_task(inventory_years.periodic())
     log.info("Rip Manager %s ready", VERSION)
     yield
+    inventory_check.cancel()
+    year_check.cancel()
+    try:await year_check
+    except asyncio.CancelledError:pass
+    try:await inventory_check
+    except asyncio.CancelledError:pass
     await poller.stop()
     downloads.stop()
     await discord_assistant.stop()

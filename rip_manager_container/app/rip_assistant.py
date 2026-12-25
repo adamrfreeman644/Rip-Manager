@@ -230,8 +230,8 @@ async def _chat(scope,msg):
         rows=inventory.all_items()
         if rows:
             total=sum(x["physical_confirmed"] for x in rows)
-            remaining=sum(x["physical_confirmed"] and x["need"] is True and not x["ripped"] and not x["byte_me"] for x in rows)
-            return {"reply":f"The physical list has {total} entries, with {remaining} marked to rip and not yet marked ripped or on Byte-Me. {len(rows)-total} entries need ownership review. These are spreadsheet counts, not live Jellyfin verification."}
+            remaining=sum(inventory.to_rip(x) for x in rows)
+            return {"reply":f"The physical list has {total} entries, with {remaining} marked to rip and not yet marked ripped or on Byte-Me. {len(rows)-total} entries need ownership review. The queue excludes adequate-resolution exact Jellyfin title matches from the latest check."}
     place=re.match(r"(?i)^\s*(?:where (?:is|are)|which shelf (?:is|are))\s+(.+?)\s*[?.!]*$",msg)
     if place and not re.search(r"(?i)\b(?:jellyfin|drive|node|file|folder|transfer|rip manager)\b",place[1]):
         matches=[x for x in inventory.search(place[1]) if x["physical_confirmed"] and (x["shelf"] or x["position"])]

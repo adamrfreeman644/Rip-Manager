@@ -2878,7 +2878,7 @@ document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
   if (mobileNavToggle.getAttribute("aria-expanded") === "true") { setMobileNav(false); mobileNavToggle.focus(); return; }
   if (!$("#loginModal").classList.contains("hidden")) return;
-  for (const id of ["genericModal", "libraryDetailModal", "libraryMoreModal", "intakeModal"]) {
+  for (const id of ["genericModal", "inventoryEntryModal", "libraryDetailModal", "libraryMoreModal", "intakeModal"]) {
     if (!$("#"+id).classList.contains("hidden")) { closeModal(id); return; }
   }
   if (!$("#overlay").classList.contains("hidden")) return;
@@ -2888,6 +2888,7 @@ document.addEventListener("keydown", (event) => {
 // The barcode field must not summon the on-screen keyboard on a phone.
 document.addEventListener("pointerdown", (event) => {
   if (event.target?.id === "upcInput") { event.preventDefault(); focusScanner(); }
+  if(event.target?.id==="entryBarcode"&&event.target.getAttribute("inputmode")==="none"){event.preventDefault();event.target.focus({preventScroll:true})}
 }, { passive: false });
 
 // Polling a phone that is in someone's pocket helps nobody. Stop while the tab

@@ -44,7 +44,7 @@ def import_csv(text, preview=True):
     if not records:raise ValueError("No titled physical/review rows; existing inventory unchanged")
     if not preview:
         with db.write() as conn:
-            conn.execute("DELETE FROM disc_inventory")
+            conn.execute("DELETE FROM disc_inventory WHERE sheet_row <= 10001")
             conn.executemany("INSERT INTO disc_inventory(sheet_row,barcode,title,data_json) VALUES (?,?,?,?)",[(r["sheet_row"],r["barcode"],r["title"],json.dumps(r,ensure_ascii=False)) for r in records])
     return counts | {"total":len(records),"preview":preview}
 
@@ -54,8 +54,14 @@ def all_items():
         x=json.loads(row["data_json"])
         x.update(id=f"inventory:{row['sheet_row']}",ownership="inventory",manifest_path=None)
         x["location_status"]="Physical status needs review" if not x["physical_confirmed"] else "Byte-Me (sheet)" if x["byte_me"] else "Ripped (sheet)" if x["ripped"] else "To rip" if x["need"] is True else "Not requested" if x["need"] is False else "Rip preference unknown"
+        match=x.get("jellyfin") or {}
+        if x["physical_confirmed"] and match.get("state")=="covered" and not x.get("jellyfin_keep"):x["location_status"]="In Jellyfin · title match"
+        elif x["physical_confirmed"] and match.get("state")=="review" and x["need"] is True and not x["ripped"] and not x["byte_me"]:x["location_status"]="To rip · check Jellyfin"
         data.append(x)
     return data
+
+def to_rip(x):
+    return bool(x["physical_confirmed"] and x["need"] is True and not x["ripped"] and not x["byte_me"] and ((x.get("jellyfin") or {}).get("state")!="covered" or x.get("jellyfin_keep")))
 
 def search(q="",media_type="",status=""):
     terms=str(q).casefold().strip().split()
@@ -63,7 +69,9 @@ def search(q="",media_type="",status=""):
     items=[]
     for x in all_items():
         if media_type and x["media_type"]!=media_type:continue
-        if status=="to_rip" and not (x["physical_confirmed"] and x["need"] is True and not x["ripped"] and not x["byte_me"]):continue
+        if status=="to_rip" and not to_rip(x):continue
+        if status=="in_jellyfin" and (x.get("jellyfin") or {}).get("state")!="covered":continue
+        if status=="jellyfin_review" and not ((x.get("jellyfin") or {}).get("state")=="review" and to_rip(x)):continue
         if status=="review" and x["physical_confirmed"]:continue
         if status=="ripped" and not (x["ripped"] or x["byte_me"]):continue
         if status=="not_requested" and x["need"] is not False:continue
@@ -77,3 +85,41 @@ def get_item(item_id):
     try:n=int(item_id.split(":",1)[1])
     except (ValueError,IndexError):return None
     return next((x for x in all_items() if x["sheet_row"]==n),None)
+
+def save_entry(data,entry_id=None,allow_duplicate=False):
+    title=str(data.get("title") or "").strip()
+    code=str(data.get("original_upc") or "").strip()
+    if not title or len(title)>500:raise ValueError("Enter a title (up to 500 characters)")
+    barcode=gtin(code)
+    if data.get("year") is not None and not 1880<=data["year"]<=2100:raise ValueError("Enter a valid release year")
+    if any(data.get(k) is not None and not 0<=data[k]<=999 for k in ("season","disc")):raise ValueError("Invalid season or disc number")
+    if any(len(str(v or ""))>4000 for k,v in data.items()):raise ValueError("Field too long")
+    if data.get("media_type") not in ("movie","tv","music","audiobook",None):raise ValueError("Invalid media type")
+    with db.write() as conn:
+        existing=conn.execute("SELECT data_json FROM disc_inventory WHERE sheet_row=?",(entry_id,)).fetchone() if entry_id is not None else None
+        if entry_id is not None and not existing:raise ValueError("Entry not found")
+        old=json.loads(existing["data_json"]) if existing else {}
+        if code and not barcode and (not existing or code!=old.get("original_upc")):raise ValueError("Barcode check digit is invalid; rescan or leave blank")
+        if barcode and (not existing or old.get("barcode")!=barcode) and not allow_duplicate:
+            if conn.execute("SELECT 1 FROM disc_inventory WHERE barcode=? AND sheet_row<>?",(barcode,entry_id or -1)).fetchone():raise ValueError("This barcode already exists. Confirm another disc / box-set title to add it.")
+        if entry_id is None:
+            entry_id=max(10001,conn.execute("SELECT COALESCE(MAX(sheet_row),0) FROM disc_inventory").fetchone()[0])+1
+        row=old|{k:data.get(k) for k in ("title","year","season","disc","creator","narrator","shelf","position","format","need","ripped","named","byte_me","media_type","extras","origin","notes")}
+        row.update(sheet_row=entry_id,title=title,original_upc=code,barcode=barcode,physical_confirmed=True)
+        if not existing:row["source"]="manual"
+        if row.get("year") and row.get("year")!=old.get("year"):row["year_source"]="User confirmed"
+        if row.get("title")!=old.get("title"):row.pop("year_attempt",None)
+        if not row.get("year"):row.pop("year_source",None)
+        if data.get("jellyfin_keep") is not None:row["jellyfin_keep"]=bool(data["jellyfin_keep"])
+        # A changed title/year/format invalidates stale evidence.
+        if any(old.get(k)!=row.get(k) for k in ("title","year","format","media_type","extras")):row.pop("jellyfin",None)
+        conn.execute("INSERT INTO disc_inventory(sheet_row,barcode,title,data_json) VALUES (?,?,?,?) ON CONFLICT(sheet_row) DO UPDATE SET barcode=excluded.barcode,title=excluded.title,data_json=excluded.data_json",(entry_id,barcode,title,json.dumps(row,ensure_ascii=False)))
+    return get_item(f"inventory:{entry_id}")
+
+def keep_entry(entry_id,keep):
+    with db.write() as conn:
+        existing=conn.execute("SELECT data_json FROM disc_inventory WHERE sheet_row=?",(entry_id,)).fetchone()
+        if not existing:raise ValueError("Entry not found")
+        row=json.loads(existing["data_json"]);row["jellyfin_keep"]=bool(keep)
+        conn.execute("UPDATE disc_inventory SET data_json=? WHERE sheet_row=?",(json.dumps(row,ensure_ascii=False),entry_id))
+    return get_item(f"inventory:{entry_id}")
