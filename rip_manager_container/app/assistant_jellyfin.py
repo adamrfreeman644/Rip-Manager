@@ -106,15 +106,61 @@ def _items(params):
 def norm(value):
     return re.sub(r"[^a-z0-9]+"," ",str(value or "").casefold()).strip()
 
+def _direct_title(message):
+    # Only a bounded title explicitly supplied in the question; no model-selected URL.
+    for pattern in (
+        r"(?i)^\s*(?:is|are)\s+(.+?)\s+(?:in|on)\s+(?:my\s+|the\s+)?(?:jellyfin|library)\s*[?.!]*$",
+        r"(?i)^\s*(?:do I have|have I got|have we got|can I watch)\s+(.+?)\s*(?:in\s+(?:my\s+)?(?:jellyfin|library))?\s*[?.!]*$",
+        r"(?i)^\s*(?:find|look up|search for)\s+(.+?)\s+(?:in|on)\s+(?:my\s+|the\s+)?(?:jellyfin|library)\s*[?.!]*$",
+    ):
+        found=re.match(pattern,message)
+        if found:
+            value=found[1].strip(" \"'.,?!")
+            if 2<=len(value)<=100 and norm(value) not in {"it","they","them","those","that","this","the discs","all of them","all","anything","something"}:return value
+    return None
+
+def _suggestions(jobs):
+    """Search a small batch of owned, named discs; never infer ownership from Jellyfin."""
+    need_review=[]
+    for j in jobs:
+        if j.get("transfer")=="verified in review":
+            title=f"{j['title']}"+(f" S{j['season']}D{j.get('disc',1)}" if j.get("season") is not None else "")
+            if title not in need_review:need_review.append(title)
+    # Physical inventory is sparse: title-less barcodes are not guessed.
+    owned=db.query("SELECT title FROM owned_upcs WHERE title IS NOT NULL AND TRIM(title)<>'' ORDER BY created_at DESC LIMIT 60")
+    already=db.query("SELECT DISTINCT title FROM jobs_history WHERE state='complete' AND title IS NOT NULL UNION SELECT DISTINCT title FROM library_items WHERE title IS NOT NULL")
+    complete={norm(x["title"]) for x in already}
+    candidates=[];seen=set()
+    for row in owned:
+        title=str(row['title']).strip()[:100];n=norm(title)
+        if len(n)<3 or n in complete or n in seen or n in {"unknown","unknown title","unidentified"}:continue
+        seen.add(n);candidates.append(title)
+        if len(candidates)>=6:break
+    checked=[]
+    for title in candidates:
+        matches=_items({"SearchTerm":title,"Limit":10}) or []
+        # A close match may mean a different cut/edition; don't recommend a duplicate.
+        if not matches:checked.append(title)
+    return {"review_first":need_review[:3],"checked_owned_titles":len(candidates),
+            "no_search_results":checked[:3],"inventory_limited":True}
+
 def facts(message, history, jobs, now=None):
     """Return current metadata only for a library-related question, not files or playback."""
-    related=re.search(r"(?i)\b(jellyfin|library|indexed|added|published|available|watch)\b",message)
+    title=_direct_title(message)
+    suggest=bool(re.search(r"(?i)\b(?:suggest|recommend|what should|which disc|what next)\b",message) and re.search(r"(?i)\b(?:rip|ripping|disc|dvd|blu-ray|library|jellyfin)\b",message))
+    related=title or suggest or re.search(r"(?i)\b(jellyfin|library|indexed|added|published|available|watch)\b",message)
     previous=" ".join(str(r.get("text","")) for r in history[-4:])[-1400:]
     followup=re.search(r"(?i)\b(?:how many|yesterday|today|last night|(?:is|are|were|was)\s+(?:it|they|those|them)\s+(?:there|in the library)|(?:did|have|has)\s+(?:it|they|those|them)\s+(?:get added|been added))\b",message) and re.search(r"(?i)\b(jellyfin|library|indexed|added|published)\b",previous)
     if not (related or followup):return {"state":"not requested"}
     if not config()["connected"]:return {"state":"not connected; library indexing cannot be verified"}
     now=datetime.now(assistant_context.timezone()) if now is None else now
     try:
+        if suggest:
+            return {"state":"suggestions","details":_suggestions(jobs)}
+        if title and not any(norm(j.get("title"))==norm(title) for j in jobs):
+            items=_items({"SearchTerm":title,"Limit":15}) or []
+            exact=[i for i in items if norm(i.get("Name"))==norm(title)]
+            return {"state":"title lookup","title":title,"exact":exact[:5],"possible":[i for i in items if i not in exact][:3]}
         context=norm(message+" "+previous)
         named=[j for j in jobs if len(norm(j.get("title")))>=5 and norm(j.get("title")) in context]
         named.sort(key=lambda j:norm(j.get("title")) not in norm(message))

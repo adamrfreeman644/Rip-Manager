@@ -76,3 +76,21 @@ def test_jellyfin_reads_fixed_get_only(monkeypatch):
     monkeypatch.setattr(jf,'_request',request)
     assert jf._items({'SearchTerm':'Movie'})==[{'Name':'Movie','Type':'Movie'}]
     assert calls[0][0:2]==('GET','/Items') and calls[0][2]['EnableUserData']=='false'
+
+
+def test_direct_title_lookup_without_rip_history(monkeypatch):
+    monkeypatch.setattr(jf,'config',lambda:{'connected':True})
+    monkeypatch.setattr(jf,'_items',lambda p:[{'Name':'Example','Type':'Movie','ProductionYear':2001}])
+    r=jf.facts('Do I have Example in Jellyfin?',[],[])
+    assert r['state']=='title lookup' and r['exact'][0]['Name']=='Example'
+    assert jf._direct_title('Is it in Jellyfin?') is None
+
+def test_suggest_only_owned_missing_titles_not_completed(monkeypatch):
+    monkeypatch.setattr(jf,'config',lambda:{'connected':True})
+    def query(sql,*args):
+        return [{'title':'Finished'},{'title':'Owned Missing'},{'title':'Owned In Library'}] if 'owned_upcs' in sql else [{'title':'Finished'}]
+    monkeypatch.setattr(jf.db,'query',query)
+    monkeypatch.setattr(jf,'_items',lambda p:[{'Name':'Owned In Library','Type':'Movie'}] if p.get('SearchTerm')=='Owned In Library' else [])
+    r=jf.facts('What should I rip next?',[],[{'title':'Example Show','season':1,'disc':2,'transfer':'verified in review'}])
+    assert r['state']=='suggestions' and r['details']['no_search_results']==['Owned Missing']
+    assert r['details']['review_first']==['Example Show S1D2']

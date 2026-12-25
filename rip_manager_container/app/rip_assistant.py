@@ -176,6 +176,20 @@ def _short_status(current):
 
 def _friendly_fallback(msg,current,jf):
     if jf.get("state")!="not requested":
+        if jf.get("state")=="suggestions":
+            d=jf['details'];review=d.get('review_first',[]);missing=d.get('no_search_results',[])
+            lines=[]
+            if review:lines.append("I'd finish identifying "+", ".join(review)+" before re-ripping anything.")
+            if missing:lines.append("Then check these owned discs: "+", ".join(missing)+". Jellyfin returned no matches, but confirm the editions.")
+            if not lines:lines.append("I couldn't find a clear missing title in the named discs I checked.")
+            return " ".join(lines)+" I only checked the known inventory, not your entire physical collection."
+        if jf.get("state")=="title lookup":
+            exact=jf.get('exact',[]);possible=jf.get('possible',[])
+            if exact:
+                titles=[i['Name']+(f" ({i['ProductionYear']})" if i.get('ProductionYear') else "")+f" — {i['Type'].lower()}" for i in exact]
+                return "Yes, Jellyfin lists "+", ".join(titles)+"."
+            if possible:return "I found possible matches for "+jf['title']+": "+", ".join(i['Name'] for i in possible)+". I can't confirm the exact title."
+            return "I couldn't find "+jf['title']+" in the Jellyfin search. Check the title or edition before ripping."
         if jf.get("state")!="verified metadata lookup":
             return "Jellyfin isn't connected or reachable, so I can't confirm what is in the library yet."
         # Provider evidence only. Series presence cannot verify disc contents.
