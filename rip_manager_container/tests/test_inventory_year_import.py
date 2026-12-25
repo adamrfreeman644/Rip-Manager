@@ -22,6 +22,7 @@ def test_preview_apply_guarded_and_idempotent(tmp_path,monkeypatch):
     assert inv.get_item(b["id"])["year"]==2002
     cc=inv.get_item(c["id"]);assert cc["year"] is None and cc["year_candidates"]["years"]==[1998,2008]
     assert inv.get_item(d["id"])["year"] is None
+    assert [x["id"] for x in inv.search(status="year_review")]==[c["id"]]
     again=inv.import_year_candidates(rows,False)
     assert again["years_added"]==0 and again["suggestions_added"]==0 and len(inv.all_items())==4
 

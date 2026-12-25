@@ -35,8 +35,8 @@ class InventoryImport(BaseModel):
 @router.get("/inventory")
 def list_inventory(q: str="", media_type: str="", status: str=""):
     from db import query_one
-    checked=query_one("SELECT MAX(json_extract(data_json,'$.jellyfin.checked_at')) AS checked, SUM(CASE WHEN json_extract(data_json,'$.year') IS NOT NULL THEN 1 ELSE 0 END) AS years, COUNT(*) AS total FROM disc_inventory WHERE json_extract(data_json,'$.physical_confirmed')=1")
-    return {"items":inventory.search(q,media_type,status),"last_checked":checked["checked"] if checked else None,"years":checked["years"] if checked else 0,"physical_total":checked["total"] if checked else 0}
+    checked=query_one("SELECT MAX(json_extract(data_json,'$.jellyfin.checked_at')) AS checked, SUM(CASE WHEN json_extract(data_json,'$.year') IS NOT NULL THEN 1 ELSE 0 END) AS years, SUM(CASE WHEN json_extract(data_json,'$.year') IS NULL AND json_array_length(json_extract(data_json,'$.year_candidates.years'))>0 THEN 1 ELSE 0 END) AS year_review, COUNT(*) AS total FROM disc_inventory WHERE json_extract(data_json,'$.physical_confirmed')=1")
+    return {"items":inventory.search(q,media_type,status),"last_checked":checked["checked"] if checked else None,"years":checked["years"] if checked else 0,"physical_total":checked["total"] if checked else 0,"year_review":checked["year_review"] if checked else 0}
 
 @router.post("/inventory")
 def import_inventory(req: InventoryImport):

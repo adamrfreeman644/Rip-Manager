@@ -72,6 +72,7 @@ def search(q="",media_type="",status=""):
         if status=="to_rip" and not to_rip(x):continue
         if status=="in_jellyfin" and (x.get("jellyfin") or {}).get("state")!="covered":continue
         if status=="jellyfin_review" and not ((x.get("jellyfin") or {}).get("state")=="review" and to_rip(x)):continue
+        if status=="year_review" and not (x["physical_confirmed"] and not x.get("year") and (x.get("year_candidates") or {}).get("years")):continue
         if status=="review" and x["physical_confirmed"]:continue
         if status=="ripped" and not (x["ripped"] or x["byte_me"]):continue
         if status=="not_requested" and x["need"] is not False:continue
