@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 from pydantic import BaseModel
+from typing import Optional
 import library
 import inventory
 import archive
@@ -33,13 +34,99 @@ class InventoryImport(BaseModel):
 
 @router.get("/inventory")
 def list_inventory(q: str="", media_type: str="", status: str=""):
-    return {"items":inventory.search(q,media_type,status)}
+    from db import query_one
+    checked=query_one("SELECT MAX(json_extract(data_json,'$.jellyfin.checked_at')) AS checked, SUM(CASE WHEN json_extract(data_json,'$.year') IS NOT NULL THEN 1 ELSE 0 END) AS years, COUNT(*) AS total FROM disc_inventory WHERE json_extract(data_json,'$.physical_confirmed')=1")
+    return {"items":inventory.search(q,media_type,status),"last_checked":checked["checked"] if checked else None,"years":checked["years"] if checked else 0,"physical_total":checked["total"] if checked else 0}
 
 @router.post("/inventory")
 def import_inventory(req: InventoryImport):
     from fastapi import HTTPException
     try: return inventory.import_csv(req.csv,req.preview)
     except ValueError as exc: raise HTTPException(422,str(exc)) from exc
+
+class InventoryEntry(BaseModel):
+    title: str
+    original_upc: str = ""
+    year: Optional[int] = None
+    season: Optional[int] = None
+    disc: Optional[int] = None
+    creator: str = ""
+    narrator: str = ""
+    jellyfin_keep: Optional[bool] = None
+    shelf: str = ""
+    position: str = ""
+    format: str = ""
+    need: Optional[bool] = True
+    ripped: Optional[bool] = False
+    named: Optional[bool] = False
+    byte_me: Optional[bool] = False
+    media_type: Optional[str] = "movie"
+    extras: str = ""
+    origin: str = ""
+    notes: str = ""
+    allow_duplicate: bool = False
+
+class InventoryKeep(BaseModel):
+    keep: bool
+
+@router.get("/inventory/metadata")
+def inventory_metadata(title:str, media_type:str="movie"):
+    import db, assistant_jellyfin, inventory_reconcile
+    if not title.strip() or len(title)>500:return {"years":[]}
+    years={}
+    key=inventory_reconcile.key(title)
+    for row in db.query("SELECT DISTINCT title,year,media_type FROM jobs_history WHERE year IS NOT NULL AND title IS NOT NULL"):
+        if row["media_type"]==media_type and inventory_reconcile.key(row["title"])==key:
+            try:years.setdefault(int(row["year"]),set()).add("Rip Manager history")
+            except (ValueError,TypeError):pass
+    try:
+        hits=assistant_jellyfin._items({"SearchTerm":title,"IncludeItemTypes":"Movie" if media_type=="movie" else "Series","Limit":25}) if media_type in ("movie","tv") else []
+        for item in hits or []:
+            if inventory_reconcile.key(item.get("Name"))==key and isinstance(item.get("ProductionYear"),int):
+                years.setdefault(item["ProductionYear"],set()).add("Jellyfin")
+    except Exception:pass
+    return {"years":[{"year":y,"sources":sorted(src)} for y,src in sorted(years.items())]}
+
+class InventoryEnrichment(BaseModel):
+    enabled: bool
+
+@router.get("/inventory/enrichment")
+def enrichment_status():
+    import db
+    from datetime import datetime, timezone
+    day=datetime.now(timezone.utc).date().isoformat()
+    return {"enabled":db.get_setting_bool("inventory_omdb_enrichment",False), "configured":bool(db.get_setting("metadata_omdb_key","")) and db.get_setting_bool("metadata_omdb",True), "today":int(db.get_setting("inventory_year_count","0")) if db.get_setting("inventory_year_day","")==day else 0, "limit":60}
+
+@router.put("/inventory/enrichment")
+def enrichment_set(req: InventoryEnrichment):
+    import db
+    db.set_setting("inventory_omdb_enrichment","1" if req.enabled else "0")
+    return enrichment_status()
+
+@router.post("/inventory/reconcile")
+def reconcile_inventory():
+    from fastapi import HTTPException
+    import inventory_reconcile
+    try:return inventory_reconcile.check()
+    except Exception as exc:raise HTTPException(422,str(exc) if isinstance(exc,ValueError) else "Could not read Jellyfin metadata; inventory unchanged") from exc
+
+@router.post("/inventory/entry")
+def add_inventory_entry(req: InventoryEntry):
+    from fastapi import HTTPException
+    try:return inventory.save_entry(req.model_dump(),allow_duplicate=req.allow_duplicate)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+@router.put("/inventory/entry/{entry_id}")
+def edit_inventory_entry(entry_id: int,req: InventoryEntry):
+    from fastapi import HTTPException
+    try:return inventory.save_entry(req.model_dump(),entry_id,req.allow_duplicate)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+@router.put("/inventory/entry/{entry_id}/keep")
+def keep_inventory_entry(entry_id:int,req: InventoryKeep):
+    from fastapi import HTTPException
+    try:return inventory.keep_entry(entry_id,req.keep)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
 
 @router.get("/smart/{code}")
 async def smart_lookup(code: str, media_type: str=""):

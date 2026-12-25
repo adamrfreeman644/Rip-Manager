@@ -92,3 +92,44 @@ def jobs(node_id, now=None):
         if row["state"] in {"failed","verification_failed","interrupted"}:rec["error"]=clean(row["last_message"])[:180]
         out.append({k:v for k,v in rec.items() if v is not None})
     return out
+
+NUMBER_WORDS={"one":1,"two":2,"three":3,"four":4,"five":5,"six":6,"seven":7,"eight":8,"nine":9,"ten":10,"fourteen":14,"thirty":30}
+def date_window(message,now=None):
+    """Return start/end datetimes and user-facing label for a requested period."""
+    from datetime import timedelta
+    now=now or datetime.now(timezone())
+    midnight=now.replace(hour=0,minute=0,second=0,microsecond=0)
+    m=re.search(r"(?i)\b(?:last|past)\s*(\d+|one|two|three|four|five|six|seven|eight|nine|ten|fourteen|thirty)\s*(days?|weeks?)\b",message)
+    if m:
+        n=int(m[1]) if m[1].isdigit() else NUMBER_WORDS[m[1].lower()]
+        days=n*(7 if m[2].lower().startswith("week") else 1)
+        if 1<=days<=366:return now-timedelta(days=days),now+timedelta(seconds=1),f"the past {n} {m[2].lower()}"
+        return None
+    if re.search(r"(?i)\b(?:last week|past week)\b",message):return now-timedelta(days=7),now+timedelta(seconds=1),"the past 7 days"
+    if re.search(r"(?i)\b(?:yesterday|last night)\b",message):return midnight-timedelta(days=1),midnight,"yesterday"
+    if re.search(r"(?i)\btoday\b",message):return midnight,now+timedelta(seconds=1),"today"
+    m=re.search(r"(?i)\b(?:on|the)\s+(\d{1,2})(?:st|nd|rd|th)\b",message)
+    if m:
+        try:
+            target=midnight.replace(day=int(m[1]))
+            if target>midnight:
+                end=midnight.replace(day=1)-timedelta(days=1);target=end.replace(day=int(m[1]))
+            return target,target+timedelta(days=1),target.date().isoformat()
+        except ValueError:return None
+    return None
+
+def failed_rips(node_id,message,now=None):
+    if not re.search(r"(?i)\b(?:fail(?:ed|ures?|ing)?|interrupted)\b",message):return None
+    if not re.search(r"(?i)\b(?:discs?|disks?|dvds?|rips?|ripping|drives?|how many|how much)\b",message):return None
+    now=now or datetime.now(timezone())
+    window=date_window(message,now) or (now.replace(hour=0,minute=0,second=0,microsecond=0),now,"today")
+    start,end,label=window
+    rows=db.query("""SELECT manager_job_id,title,year,media_type,season,disc,drive,state FROM jobs_history
+        WHERE node_id=? AND state IN ('failed','verification_failed','interrupted')
+        AND COALESCE(finished_at,updated_at)>=? AND COALESCE(finished_at,updated_at)<?""",(node_id,start.timestamp(),end.timestamp()))
+    failed=[x for x in rows if x["state"]!="interrupted"];interrupted=len(rows)-len(failed)
+    unique={}
+    for x in failed:
+        k=(str(x["title"] or x["manager_job_id"]).casefold(),x["year"],x["media_type"],x["season"],x["disc"])
+        unique[k]=x["title"] or "Unknown disc"
+    return {"label":label,"attempts":len(failed),"discs":len(unique),"interrupted":interrupted,"titles":list(unique.values())[:6]}

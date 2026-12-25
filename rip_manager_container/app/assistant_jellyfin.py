@@ -98,7 +98,7 @@ def _items(params):
         result=[]
         for item in payload["Items"][:80]:
             if item.get("Type") not in {"Movie","Series","Episode"}:continue
-            result.append({k:item[k] for k in ("Name","Type","SeriesName","ProductionYear","ParentIndexNumber","IndexNumber","DateCreated") if k in item and isinstance(item[k],(str,int))})
+            result.append({k:item[k] for k in ("Id","Name","Type","SeriesName","ProductionYear","ParentIndexNumber","IndexNumber","DateCreated") if k in item and isinstance(item[k],(str,int))})
         if len(_cache)>=32:_cache.clear()
         _cache[key]=(time.monotonic(),result)
         return result
@@ -127,7 +127,7 @@ def _suggestions(jobs):
             title=f"{j['title']}"+(f" S{j['season']}D{j.get('disc',1)}" if j.get("season") is not None else "")
             if title not in need_review:need_review.append(title)
     # Physical inventory is sparse: title-less barcodes are not guessed.
-    owned=db.query("""SELECT title FROM disc_inventory WHERE json_extract(data_json,'$.physical_confirmed')=1 AND json_extract(data_json,'$.need')=1 AND COALESCE(json_extract(data_json,'$.ripped'),0)=0 AND COALESCE(json_extract(data_json,'$.byte_me'),0)=0 UNION ALL SELECT title FROM owned_upcs WHERE title IS NOT NULL AND TRIM(title)<>'' LIMIT 60""")
+    owned=db.query("""SELECT title FROM disc_inventory WHERE json_extract(data_json,'$.physical_confirmed')=1 AND json_extract(data_json,'$.need')=1 AND COALESCE(json_extract(data_json,'$.ripped'),0)=0 AND COALESCE(json_extract(data_json,'$.byte_me'),0)=0 AND (COALESCE(json_extract(data_json,'$.jellyfin.state'),'')<>'covered' OR json_extract(data_json,'$.jellyfin_keep')=1) UNION ALL SELECT title FROM owned_upcs WHERE title IS NOT NULL AND TRIM(title)<>'' LIMIT 60""")
     already=db.query("SELECT DISTINCT title FROM jobs_history WHERE state='complete' AND title IS NOT NULL UNION SELECT DISTINCT title FROM library_items WHERE title IS NOT NULL")
     complete={norm(x["title"]) for x in already}
     candidates=[];seen=set()
@@ -144,14 +144,41 @@ def _suggestions(jobs):
     return {"review_first":need_review[:3],"checked_owned_titles":len(candidates),
             "no_search_results":checked[:3],"inventory_limited":True}
 
+def _date_range(window):
+    start,end,label=window
+    seen=set();found=[];count=movies=episodes=0;complete=True
+    # Read newest-first in fixed bounded pages; stop when we reach the lower bound.
+    for page in range(30):
+        data=_items({"SortBy":"DateCreated,SortName","SortOrder":"Descending","IncludeItemTypes":"Movie,Episode","Limit":80,"StartIndex":page*80}) or []
+        old=False
+        for item in data:
+            iid=item.get("Id")
+            if iid and iid in seen:complete=False;continue
+            if iid:seen.add(iid)
+            try:dt=datetime.fromisoformat(item.get("DateCreated","").replace("Z","+00:00"))
+            except (ValueError,TypeError):complete=False;continue
+            if dt.tzinfo is None:complete=False;continue
+            if dt<start:old=True;continue
+            if dt>=end:continue
+            count+=1
+            if item.get("Type")=="Movie":movies+=1
+            elif item.get("Type")=="Episode":episodes+=1
+            if len(found)<12:found.append(item)
+        if old or len(data)<80:break
+    else:complete=False
+    return {"state":"verified metadata lookup","date":start.date().isoformat(),"period_label":label,"new_count":count,"movie_count":movies,"episode_count":episodes,"complete_day":complete,"recent_on_date":found,"named_matches":[],"note":"DateCreated is the Jellyfin library date, not necessarily the scan time."}
+
 def facts(message, history, jobs, now=None):
     """Return current metadata only for a library-related question, not files or playback."""
+    if re.search(r"(?i)\b(?:fail(?:ed|ures?|ing)?|interrupted)\b",message) and re.search(r"(?i)\b(?:discs?|disks?|dvds?|rips?|ripping|drives?|how many)\b",message):return {"state":"not requested"}
     title=_direct_title(message)
     suggest=bool(re.search(r"(?i)\b(?:suggest|recommend|what should|which disc|what next)\b",message) and re.search(r"(?i)\b(?:rip|ripping|disc|dvd|blu-ray|library|jellyfin)\b",message))
     related=title or suggest or re.search(r"(?i)\b(jellyfin|library|indexed|added|published|available|watch)\b",message)
     previous=" ".join(str(r.get("text","")) for r in history[-4:])[-1400:]
+    range_requested=assistant_context.date_window(message,now)
     followup=re.search(r"(?i)\b(?:how many|yesterday|today|last night|(?:is|are|were|was)\s+(?:it|they|those|them)\s+(?:there|in the library)|(?:did|have|has)\s+(?:it|they|those|them)\s+(?:get added|been added))\b",message) and re.search(r"(?i)\b(jellyfin|library|indexed|added|published)\b",previous)
-    if not (related or followup):return {"state":"not requested"}
+    if range_requested and re.search(r"(?i)\b(?:added|uploaded|published|indexed)\b",message) and re.search(r"(?i)\b(jellyfin|library|indexed|added|published)\b",previous):related=True
+    if not (related or followup or (range_requested and re.search(r"(?i)\b(jellyfin|library|indexed|added|published)\b",previous))):return {"state":"not requested"}
     if not config()["connected"]:return {"state":"not connected; library indexing cannot be verified"}
     now=datetime.now(assistant_context.timezone()) if now is None else now
     try:
@@ -161,6 +188,7 @@ def facts(message, history, jobs, now=None):
             items=_items({"SearchTerm":title,"Limit":15}) or []
             exact=[i for i in items if norm(i.get("Name"))==norm(title)]
             return {"state":"title lookup","title":title,"exact":exact[:5],"possible":[i for i in items if i not in exact][:3]}
+        if range_requested and not title:return _date_range(range_requested)
         context=norm(message+" "+previous)
         named=[j for j in jobs if len(norm(j.get("title")))>=5 and norm(j.get("title")) in context]
         named.sort(key=lambda j:norm(j.get("title")) not in norm(message))
