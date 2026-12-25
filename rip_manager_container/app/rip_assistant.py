@@ -192,6 +192,16 @@ def _friendly_fallback(msg,current,jf):
             return "I couldn't find "+jf['title']+" in the Jellyfin search. Check the title or edition before ripping."
         if jf.get("state")!="verified metadata lookup":
             return "Jellyfin isn't connected or reachable, so I can't confirm what is in the library yet."
+        if jf.get("period_label"):
+            total=jf["new_count"];prefix="" if jf.get("complete_day") else "at least "
+            label=jf["period_label"]
+            period=label if label in ("today","yesterday") else ("on "+label if re.fullmatch(r"\d{4}-\d{2}-\d{2}",label) else "over "+label)
+            if not total:return f"No movies or episodes were listed with a Jellyfin library date {period}." + ("" if jf.get("complete_day") else " The check was incomplete.")
+            text=f"Jellyfin shows {prefix}{total} additions {period}: {jf['movie_count']} movies and {jf['episode_count']} episodes."
+            if not re.search(r"(?i)\b(?:how many|how much|count|total)\b",msg):
+                names=[i.get("Name","?") for i in jf.get("recent_on_date",[])][:5]
+                if names:text+=" Recent: "+", ".join(names)+"."
+            return text
         # Provider evidence only. Series presence cannot verify disc contents.
         named=jf.get("named_matches") or []
         asks_day=bool(re.search(r"(?i)\b(?:today|yesterday|last night|how many)\b",msg))
@@ -224,6 +234,14 @@ async def _chat(scope,msg):
         return {"reply":"Please don't paste passwords or tokens into chat. Use the settings page instead."}
     if re.search(r"(?i)\b(?:simple english|few words|keep it short|less robotic|more natural|speak normally|talk naturally)\b",msg):
         return {"reply":"Of course. I'll keep it simple and only tell you what matters."}
+    try:
+        failed=assistant_context.failed_rips(_node()["id"],msg) if re.search(r"(?i)\b(?:fail(?:ed|ures?|ing)?|interrupted)\b",msg) else None
+    except Exception:failed=None
+    if failed:
+        text=f"{failed['discs']} disc(s) failed {failed['label']} ({failed['attempts']} failed attempts)."
+        if failed["interrupted"]:text+=f" {failed['interrupted']} additional attempts were interrupted."
+        if failed["titles"]:text+=" "+", ".join(failed["titles"])+"."
+        return {"reply":text}
     # Physical list questions use imported sheet evidence, not LLM guesses.
     import inventory
     if re.search(r"(?i)\b(?:physical (?:list|inventory|collection)|how many (?:discs|disks|dvds).*rip|how many (?:are )?(?:left|need ripping))\b",msg):

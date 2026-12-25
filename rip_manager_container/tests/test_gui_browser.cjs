@@ -40,7 +40,7 @@ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     else if(p==='/events')data=[];
     else if(p==='/api/collection'){if(url.searchParams.get('q')==='progress check')await wait(600);data={items:Array.from({length:30},(_,i)=>({...physical,id:i+1})),indexing:false}}
     else if(p==='/api/collection/inventory')data={items:[invRow],years:1,physical_total:1};
-    else if(p==='/api/collection/inventory:2')data=invRow;
+    else if(decodeURIComponent(p)==='/api/collection/inventory:2')data=invRow;
     else if(p==='/api/collection/inventory/metadata')data={years:[{year:2012,sources:['Jellyfin']}]};
     else if(p.startsWith('/lookup/upc/'))data={found:true,matches:[{title:'Fixture film',year:2012,media_type:'movie',source:'Fixture'}]};
     else if(p==='/api/collection/inventory/entry')data={...invRow,...req.postDataJSON(),sheet_row:10002};

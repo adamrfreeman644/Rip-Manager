@@ -94,3 +94,31 @@ def test_suggest_only_owned_missing_titles_not_completed(monkeypatch):
     r=jf.facts('What should I rip next?',[],[{'title':'Example Show','season':1,'disc':2,'transfer':'verified in review'}])
     assert r['state']=='suggestions' and r['details']['no_search_results']==['Owned Missing']
     assert r['details']['review_first']==['Example Show S1D2']
+
+def test_two_week_jellyfin_count_does_not_inherit_yesterday_or_named_titles(monkeypatch):
+    monkeypatch.setattr(jf,"config",lambda:{"connected":True})
+    now=datetime(2026,12,25,1,40,tzinfo=ZoneInfo("Europe/London"))
+    rows=[{"Id":str(i),"Name":"Film "+str(i),"Type":"Movie" if i%2 else "Episode","DateCreated":"2026-12-20T12:00:00Z"} for i in range(90)]
+    rows.append({"Id":"older","Name":"Old","Type":"Movie","DateCreated":"2026-11-01T12:00:00Z"})
+    calls=[]
+    def items(params):
+        assert "SearchTerm" not in params
+        calls.append(params["StartIndex"])
+        start=params["StartIndex"];return rows[start:start+80]
+    monkeypatch.setattr(jf,"_items",items)
+    prev=[{"text":"Jellyfin added Scrubs yesterday."}]
+    jobs=[{"title":"Scrubs","type":"tv","season":1}]
+    result=jf.facts("how much was added in the last 2weeks",prev,jobs,now)
+    assert result["new_count"]==90 and result["movie_count"]==45 and result["episode_count"]==45
+    assert result["period_label"]=="the past 2 weeks" and result["complete_day"] and calls==[0,80]
+    assert jf.facts("how meany disks failed yesterday?",prev,jobs,now)=={"state":"not requested"}
+
+def test_failed_discs_are_counted_from_jobs_not_jellyfin(memory):
+    now=datetime(2026,12,25,1,40,tzinfo=ZoneInfo("Europe/London"))
+    y=datetime(2026,12,24,20,0,tzinfo=ZoneInfo("Europe/London")).timestamp()
+    with db.write() as c:
+        for id,node,title,state,finish in [("1","wyse","Disc One","failed",y),("2","wyse","Disc One","verification_failed",y),("3","wyse","Disc Two","failed",y),("4","wyse","Disc Three","complete",y),("5","other","Other","failed",y),("6","wyse","Today","failed",now.timestamp())]:
+            c.execute("INSERT INTO jobs_history(manager_job_id,node_id,title,state,finished_at,updated_at) VALUES(?,?,?,?,?,?)",(id,node,title,state,finish,finish))
+    counts=ctx.failed_rips("wyse","how many disks failed yesterday?",now)
+    assert counts["discs"]==2 and counts["attempts"]==3 and counts["label"]=="yesterday"
+    assert ctx.failed_rips("wyse","what was uploaded yesterday?",now) is None
