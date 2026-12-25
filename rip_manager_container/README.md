@@ -1,7 +1,8 @@
-# Rip Manager v0.19.2
+# Rip Manager container — current release 0.25.37
 
-Release date: 26 August 2026  
-Bundled Rip Node API: v0.2.11
+Bundled Rip Node API: v0.2.12
+
+See the [root README](../README.md), [release manifest](../release.json) and [LOCAL_AI.md](../LOCAL_AI.md) for the current physical-disc inventory, Jellyfin reconciliation, release-year enrichment, on-demand AI and conversational assistant workflows. The current Compose file includes the dedicated Manager updater. The following version-specific release notes and older installation details are retained as historical reference (v0.19.2 and earlier); defer to the current Compose file and root README where they differ.
 
 Rip Manager controls optical-disc ripping nodes from one mobile-friendly web
 interface. This package also includes a built-in simulator, the real Rip Node
