@@ -765,6 +765,8 @@ function showBarcodeMatches(matches) {
     const extra = [
       match.season ? `Season ${match.season}` : "",
       match.creator || "",
+      match.shelf ? `Shelf ${match.shelf}` : "",
+      match.position ? `Row ${match.position}` : "",
     ].filter(Boolean).join(" · ");
     const confidence = match.confidence != null && match.confidence !== "" ? `${match.confidence}%` : "";
     const source = [match.source || "", confidence].filter(Boolean).join(" · ");

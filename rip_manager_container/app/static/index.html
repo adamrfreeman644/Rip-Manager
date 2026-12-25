@@ -201,12 +201,12 @@
   <header class="archive-head"><div><h2>Library</h2><small>Do I own this?</small></div><div class="archive-spacer"></div></header>
   <main class="archive-body library-page">
     <div class="library-search-row"><input id="librarySearch" aria-label="Search library by title or barcode" inputmode="search" autocomplete="off" placeholder="Search by title or scan UPC / EAN"><select id="libraryMediaType" aria-label="Media type"><option value="">All</option><option value="movie">Movies</option><option value="tv">TV</option><option value="music">Music</option><option value="audiobook">Audiobooks</option></select><button id="libraryMore" class="archive-button" type="button">More ⋯</button></div>
-    <div id="libraryStatus" class="archive-summary" role="status" aria-live="polite"></div>
+    <div class="library-search-row" style="margin-top:8px"><select id="libraryView" aria-label="Collection view"><option value="">Library &amp; UPCs</option><option value="physical">Physical list</option></select><select id="inventoryStatus" aria-label="Physical inventory status" hidden><option value="">All inventory</option><option value="to_rip">To rip</option><option value="ripped">Ripped / on Byte-Me</option><option value="not_requested">Not requested</option><option value="review">Ownership needs review</option></select></div><div id="libraryStatus" class="archive-summary" role="status" aria-live="polite"></div>
     <div class="library-progress-track"><progress id="libraryProgress" aria-label="Library search progress" hidden></progress></div>
     <div id="libraryResults" class="library-title-list"></div>
   </main>
 </section>
-<div id="libraryMoreModal" class="modal-backdrop hidden"><div class="modal library-more-modal" role="dialog" aria-modal="true" aria-label="Library tools"><div class="modal-head"><div class="modal-title">Library tools</div><button class="close-btn" id="libraryMoreClose">Close</button></div><button id="libraryCheck" class="secondary library-tool-full" type="button">Check manifests</button><button id="libraryHealthScan" class="primary library-tool-full">Scan & Repair Library</button><button id="libraryBulkToggle" class="secondary library-tool-full">Mass add UPCs</button><div id="libraryBulk" class="library-bulk hidden"><textarea id="libraryBulkText" aria-label="UPC or EAN codes, one per line" placeholder="Paste UPC / EAN list — one per line"></textarea><button id="libraryBulkAdd" class="primary library-tool-full">Add to collection</button><span id="libraryBulkState" role="status" aria-live="polite" aria-atomic="true"></span></div><div id="libraryToolState" role="status" aria-live="polite" aria-atomic="true" class="note hidden"></div></div></div>
+<div id="libraryMoreModal" class="modal-backdrop hidden"><div class="modal library-more-modal" role="dialog" aria-modal="true" aria-label="Library tools"><div class="modal-head"><div class="modal-title">Library tools</div><button class="close-btn" id="libraryMoreClose">Close</button></div><button id="libraryCheck" class="secondary library-tool-full" type="button">Check manifests</button><button id="libraryHealthScan" class="primary library-tool-full">Scan & Repair Library</button><button id="libraryBulkToggle" class="secondary library-tool-full">Mass add UPCs</button><div id="libraryBulk" class="library-bulk hidden"><textarea id="libraryBulkText" aria-label="UPC or EAN codes, one per line" placeholder="Paste UPC / EAN list — one per line"></textarea><button id="libraryBulkAdd" class="primary library-tool-full">Add to collection</button><span id="libraryBulkState" role="status" aria-live="polite" aria-atomic="true"></span></div><button id="inventoryToggle" class="secondary library-tool-full" type="button">Import physical list (CSV)</button><div id="inventoryImport" class="library-bulk hidden"><p class="note">Import the DVD Collection Full List CSV. Got is ignored, Need? is rip intent, Plex rows are excluded. Shared barcodes and rows without a barcode stay separate. A new import replaces only the previous spreadsheet inventory.</p><input id="inventoryFile" type="file" accept=".csv,text/csv" aria-label="Physical inventory CSV"><button id="inventoryPreview" class="secondary library-tool-full" type="button">Preview import</button><button id="inventoryApply" class="primary library-tool-full" type="button" disabled>Import list</button><span id="inventoryImportState" role="status" aria-live="polite"></span></div><div id="libraryToolState" role="status" aria-live="polite" aria-atomic="true" class="note hidden"></div></div></div>
 <div id="libraryDetailModal" class="modal-backdrop hidden"><div class="modal library-detail-modal" role="dialog" aria-modal="true" aria-labelledby="libraryDetailTitle"><div class="modal-head"><div class="modal-title" id="libraryDetailTitle">Media details</div><button class="close-btn" id="libraryDetailClose">Close</button></div><div id="libraryDetailBody"></div></div></div>
 
 <section id="archiveOverlay" class="archive-overlay hidden" aria-label="Rip Manager secondary page">
@@ -267,11 +267,11 @@
 <script src="/static/actions.js?v=0.25.33"></script>
 <script src="/static/ui.js?v=0.25.33"></script>
 <script src="/static/dialogs.js?v=0.25.33"></script>
-<script src="/static/app.js?v=0.25.33"></script>
+<script src="/static/app.js?v=0.25.35"></script>
 <script src="/static/settings.js?v=0.25.33"></script>
 <script src="/static/downloads.js?v=0.25.33"></script>
 <script src="/static/transfer_view.js?v=0.25.33"></script>
 <script src="/static/archive.js?v=0.25.33"></script>
-<script src="/static/library.js?v=0.25.33"></script>
+<script src="/static/library.js?v=0.25.35"></script>
 </body>
 </html>

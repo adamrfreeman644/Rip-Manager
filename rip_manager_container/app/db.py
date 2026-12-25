@@ -159,6 +159,14 @@ CREATE TABLE IF NOT EXISTS library_items (
 CREATE INDEX IF NOT EXISTS idx_library_barcode ON library_items(barcode);
 CREATE INDEX IF NOT EXISTS idx_library_title ON library_items(title);
 
+CREATE TABLE IF NOT EXISTS disc_inventory (
+    sheet_row INTEGER PRIMARY KEY,
+    barcode TEXT,
+    title TEXT NOT NULL,
+    data_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_disc_inventory_barcode ON disc_inventory(barcode);
+
 CREATE TABLE IF NOT EXISTS owned_upcs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     barcode TEXT NOT NULL UNIQUE,

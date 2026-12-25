@@ -127,7 +127,7 @@ def _suggestions(jobs):
             title=f"{j['title']}"+(f" S{j['season']}D{j.get('disc',1)}" if j.get("season") is not None else "")
             if title not in need_review:need_review.append(title)
     # Physical inventory is sparse: title-less barcodes are not guessed.
-    owned=db.query("SELECT title FROM owned_upcs WHERE title IS NOT NULL AND TRIM(title)<>'' ORDER BY created_at DESC LIMIT 60")
+    owned=db.query("""SELECT title FROM disc_inventory WHERE json_extract(data_json,'$.physical_confirmed')=1 AND json_extract(data_json,'$.need')=1 AND COALESCE(json_extract(data_json,'$.ripped'),0)=0 AND COALESCE(json_extract(data_json,'$.byte_me'),0)=0 UNION ALL SELECT title FROM owned_upcs WHERE title IS NOT NULL AND TRIM(title)<>'' LIMIT 60""")
     already=db.query("SELECT DISTINCT title FROM jobs_history WHERE state='complete' AND title IS NOT NULL UNION SELECT DISTINCT title FROM library_items WHERE title IS NOT NULL")
     complete={norm(x["title"]) for x in already}
     candidates=[];seen=set()
