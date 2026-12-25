@@ -1,9 +1,8 @@
 {
-  "version": "0.25.33",
+  "version": "0.25.34",
   "notes": [
-    "Authenticated conversational Rip Assistant with local text and photo models, status and protected intake/eject/close actions.",
-    "Optional Discord bot bound to one private channel and one owner; token write-only, no action without live idle-drive validation and one-time confirmation.",
-    "Separate configurable only-local model addresses permit using the Mac for vision and a server for reasoning.",
-    "Release version consistency checked in CI before publishing."
+    "Rip Assistant separates ordinary conversation from protected disc and drive requests, responds briefly with current time and timestamped rip facts, and retains bounded local chat text for follow-up questions.",
+    "Optional Jellyfin Quick Connect for ordinary accounts with fixed metadata-only queries; no scans, playback, or library writes.",
+    "Existing explicit drive confirmation, private Discord allowlist, and safe review workflow are retained."
   ]
 }
