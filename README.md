@@ -1,6 +1,18 @@
-# Rip Manager v0.25.27
+# Rip Manager v0.25.37
 
 Remote controller for Rip Manager and its Rip Nodes.
+
+## Current release — 0.25.37
+
+The root [`VERSION`](VERSION), runtime configuration and [`release.json`](release.json) agree on 0.25.37. The bundled Rip Node API remains 0.2.12. Highlights since 0.25.27:
+
+- Physical List provides a scanner-first inventory separate from verified rips, with editable records, barcode/title lookup, shared-UPC review and reversible To rip status.
+- Hourly read-only Jellyfin catalogue reconciliation removes confirmed equivalent copies from the To rip queue without removing inventory records; uncertain titles, TV sets, editions and quality remain visible.
+- Release-year enrichment previews locally matched years, fills missing values only and retains ambiguous suggestions for review. Source attribution and persisted OMDb progress are visible.
+- Newly verified ambiguous rips receive on-demand catalogue-assisted AI review; exact identifiers or unique catalogue evidence can support publication, while uncertain tracks stay for review and originals remain available.
+- The authenticated Rip Assistant supports natural follow-ups, status/metadata questions and optional private Discord chat. Hardware commands still need live idle-drive validation and one-time confirmation. Jellyfin access is metadata-only.
+
+See [LOCAL_AI.md](LOCAL_AI.md) for the current AI workflow and the [releases](https://github.com/adamrfreeman644/Rip-Manager/releases) for per-version details.
 
 ## Physical media archive and automatic mover
 
@@ -73,48 +85,28 @@ Human controller security and machine-to-machine security are separate. During I
 
 Basic `/health` and `/api/info` remain usable for service/update health checking without exposing credentials or control capability. Do not port-forward node API port 8000 to the public internet.
 
-## AD53 Shared App Updater
+## Manager and Node updates (current Compose layout)
 
-From v0.20.2, **local Rip Manager container updates are handled by the central `ad53-shared-updater` container**.
+The checked-in Manager Compose file defines separate `rip-manager` and
+`rip-manager-updater` services. The updater reads explicit update or rollback
+requests, downloads the requested matching GitHub Release, creates a code-only
+backup, rebuilds the Manager and validates the running version using
+`/api/info`. It rolls back when validation fails. Persistent app data and media
+are separate from managed source files.
 
-Rip Manager reaches it using:
+The updater—not the Manager—has Docker socket access. A GitHub token is mounted
+read-only through the configured secret file; do not commit the token. The
+historical shared-updater integration may exist on older installations, but
+follow the checked-in Compose file and confirm which updater is actually
+running before changing an installation.
 
-```text
-http://host.docker.internal:8093/apps/rip-manager
-```
-
-The URL can be overridden with:
-
-```text
-RIP_MANAGER_SHARED_UPDATER_URL
-```
-
-The Manager no longer needs a local Docker-control updater for replacing the `rip-manager` container. The shared updater checks the repository, backs up managed source files, rebuilds only the Rip Manager service, validates the running version using `/api/info`, and automatically rolls back if validation fails.
-
-Because this repository is private, the shared updater uses the existing GitHub token mounted read-only at:
-
-```text
-/run/secrets/rip-github-token
-```
-
-Docker socket access stays in `ad53-shared-updater`; it is not added to the Rip Manager container.
-
-## Important: Rip Node updates remain separate
-
-Rip Node updating is **not** merged into the central Docker updater.
-
-That is intentional: Rip Nodes are other machines running their own node API/system service, not containers in the local Unraid Docker stack. Rip Manager continues to handle node-version checking, bundled node packages and node update requests.
-
-So the split is now:
-
-- **Rip Manager container update** → `ad53-shared-updater`
-- **Remote Rip Node updates** → Rip Manager's existing node update system
-
-This keeps one Docker updater for the server while preserving the node fleet workflow.
+Remote Rip Node API/system-service updates remain separate from the Manager
+container. These are independently managed through the Manager's Node update
+workflow.
 
 ## Versioning
 
-The repository now includes a root `VERSION` file used by the shared updater. It must match the Manager runtime version in:
+The repository now includes a root `VERSION` file used for release consistency. It must match the Manager runtime version in:
 
 ```text
 rip_manager_container/app/config.py
@@ -140,9 +132,9 @@ Before publishing:
 4. Run the automated tests and update/install regression checks.
 5. Merge the tested changes into `main`.
 
-GitHub Actions can continue packaging release assets for compatibility and node workflows. The local Manager install path now uses the AD53 Shared App Updater.
+GitHub Actions package release assets for Manager and Node workflows. The dedicated Manager updater in the current Compose file consumes those assets.
 
-## Shared updater health checks
+## Update health checks
 
 Check the Manager:
 
@@ -150,16 +142,10 @@ Check the Manager:
 curl http://127.0.0.1:8088/api/info
 ```
 
-Check the shared updater entry:
+Check the dedicated Manager updater logs:
 
 ```bash
-curl http://127.0.0.1:8093/apps/rip-manager/status
-```
-
-Check updater logs:
-
-```bash
-docker logs ad53-shared-updater
+docker logs rip-manager-updater
 ```
 
 ## Trusted LAN and reverse proxy guidance
@@ -170,4 +156,4 @@ See `rip_manager_container/README.md` for the full installation and operation gu
 
 ## Local AI file organisation
 
-Use **AI Organisation** (`/local-ai`) to connect Ollama on your Mac for archived movie/TV naming and extras organisation. Preview plans, apply validated renames, undo unchanged files, and optionally process new folders every seven days. See [LOCAL_AI.md](LOCAL_AI.md) for setup, scope and recovery.
+Use **AI Organisation** (`/local-ai`) to connect Ollama on your Mac for archived movie/TV naming and extras organisation. Preview plans, apply validated renames and undo unchanged files. Newly verified ambiguous rips are reviewed on demand by default; the optional legacy weekly backlog pass is off by default. See [LOCAL_AI.md](LOCAL_AI.md) for setup, scope and recovery.
