@@ -224,6 +224,19 @@ async def _chat(scope,msg):
         return {"reply":"Please don't paste passwords or tokens into chat. Use the settings page instead."}
     if re.search(r"(?i)\b(?:simple english|few words|keep it short|less robotic|more natural|speak normally|talk naturally)\b",msg):
         return {"reply":"Of course. I'll keep it simple and only tell you what matters."}
+    # Physical list questions use imported sheet evidence, not LLM guesses.
+    import inventory
+    if re.search(r"(?i)\b(?:physical (?:list|inventory|collection)|how many (?:discs|disks|dvds).*rip|how many (?:are )?(?:left|need ripping))\b",msg):
+        rows=inventory.all_items()
+        if rows:
+            total=sum(x["physical_confirmed"] for x in rows)
+            remaining=sum(x["physical_confirmed"] and x["need"] is True and not x["ripped"] and not x["byte_me"] for x in rows)
+            return {"reply":f"The physical list has {total} entries, with {remaining} marked to rip and not yet marked ripped or on Byte-Me. {len(rows)-total} entries need ownership review. These are spreadsheet counts, not live Jellyfin verification."}
+    place=re.match(r"(?i)^\s*(?:where (?:is|are)|which shelf (?:is|are))\s+(.+?)\s*[?.!]*$",msg)
+    if place and not re.search(r"(?i)\b(?:jellyfin|drive|node|file|folder|transfer|rip manager)\b",place[1]):
+        matches=[x for x in inventory.search(place[1]) if x["physical_confirmed"] and (x["shelf"] or x["position"])]
+        if matches:
+            return {"reply":"According to the physical list: "+"; ".join(f'{x["title"]} — shelf {x["shelf"] or "unknown"}, row {x["position"] or "unknown"}' for x in matches[:4])+"."}
     current,jobs=_local_facts()
     jf=await asyncio.to_thread(assistant_jellyfin.facts,msg,history,jobs)
     # Provider answer is deterministic and contextual. The local model handles

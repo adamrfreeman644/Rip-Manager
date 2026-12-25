@@ -1,8 +1,8 @@
 {
-  "version": "0.25.34",
+  "version": "0.25.35",
   "notes": [
-    "Rip Assistant separates ordinary conversation from protected disc and drive requests, responds briefly with current time and timestamped rip facts, and retains bounded local chat text for follow-up questions.",
-    "Optional Jellyfin Quick Connect for ordinary accounts with fixed metadata-only queries; no scans, playback, or library writes.",
-    "Existing explicit drive confirmation, private Discord allowlist, and safe review workflow are retained."
+    "Physical List imports the DVD Collection CSV separately from verified rips. Shared UPCs, locations and sheet progress stay intact; Got and Plex-only entries are ignored.",
+    "Search Physical List by title or barcode, filter To rip / Ripped / Not requested / Needs review, and inspect spreadsheet details.",
+    "Disc recommendations prioritize physical discs marked Need? and not yet ripped. Existing library, media files and jobs are unchanged."
   ]
 }

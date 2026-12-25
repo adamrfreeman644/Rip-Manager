@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 from pydantic import BaseModel
 import library
+import inventory
 import archive
 import upc
 import recovery
@@ -26,6 +27,20 @@ def list_library(q: str="", media_type: str="", extras: str="", sort: str="title
 def bulk(req: BulkImport):
     return library.bulk_add(req.upcs)
 
+class InventoryImport(BaseModel):
+    csv: str
+    preview: bool = True
+
+@router.get("/inventory")
+def list_inventory(q: str="", media_type: str="", status: str=""):
+    return {"items":inventory.search(q,media_type,status)}
+
+@router.post("/inventory")
+def import_inventory(req: InventoryImport):
+    from fastapi import HTTPException
+    try: return inventory.import_csv(req.csv,req.preview)
+    except ValueError as exc: raise HTTPException(422,str(exc)) from exc
+
 @router.get("/smart/{code}")
 async def smart_lookup(code: str, media_type: str=""):
     job=library_maintenance.ensure_initial_index()
@@ -35,7 +50,7 @@ async def smart_lookup(code: str, media_type: str=""):
         return {"state":"indexing","items":library.search(code,media_type=media_type),
                 "index_job":job,"indexing":job.get("status")=="running"}
     # Owned always wins: never call an external provider for a UPC we already know.
-    owned=library.search(code, media_type=media_type)
+    owned=library.search(code, media_type=media_type) + [x for x in inventory.search(code,media_type) if x["barcode"] and x["physical_confirmed"]]
     if owned:
         return {"state":"owned","items":owned}
     result=await upc.lookup(code)
@@ -119,7 +134,7 @@ def library_artwork(item_id: str):
 
 @router.get("/{item_id}")
 def library_item(item_id: str):
-    item=library.get_item(item_id)
+    item=inventory.get_item(item_id) if item_id.startswith("inventory:") else library.get_item(item_id)
     if not item:
         from fastapi import HTTPException
         raise HTTPException(status_code=404,detail="Library item not found")

@@ -235,4 +235,16 @@ async def cancel(drive_name: str):
 async def lookup_upc(code: str):
     if not db.get_setting_bool("upc_lookup", True):
         raise HTTPException(status_code=403, detail="Barcode lookup is switched off in Settings")
-    return await upc.lookup(code)
+    import inventory
+    barcode=inventory.gtin(code)
+    local=[]
+    if barcode:
+        for row in inventory.search(code):
+            if row["barcode"]!=barcode or row["media_type"] not in ("movie","tv","music","audiobook"):continue
+            local.append({"source":"Physical list (check case)","title":row["title"],"raw_title":row["title"],"year":None,"media_type":row["media_type"],"confidence":None,"shelf":row["shelf"],"position":row["position"]})
+    result=await upc.lookup(code)
+    if local:
+        result["matches"]=local+list(result.get("matches") or [])
+        result["found"]=True
+        result["error"]=None
+    return result
