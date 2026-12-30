@@ -141,7 +141,8 @@ def commit_plan(plan):
     with _lock:
         transfer_id=plan["transfer_id"]
         journal=DATA_DIR/"tv-publications"/f"{transfer_id}.json"
-        if journal.exists() and json.loads(journal.read_text()).get("identity")!=plan["identity"]:
+        previous=json.loads(journal.read_text()) if journal.exists() else {}
+        if journal.exists() and previous.get("identity")!=plan["identity"]:
             raise ValueError("This disc already has a different verified publication; review its journal")
         # Verify existing destinations before changing anything; identical copies
         # make the operation safely retryable after an interrupted publication.
@@ -151,6 +152,13 @@ def commit_plan(plan):
             digest=_hash(src);digests[item["source"]]=digest
             if dst.exists() and (dst.is_symlink() or not dst.is_file() or _hash(dst)!=digest):
                 raise FileExistsError(f"Destination already exists and differs: {dst.name}")
+        # Explicitly excluded tracks are retained, never copied to the library.
+        # Hash them as part of the verified source inventory and refuse a changed
+        # original on idempotent retry of a completed publication.
+        for item in plan.get("archive_only",[]):
+            source=item["source"];digest=_hash(Path(source));digests[source]=digest
+            if previous.get("status")=="published" and previous.get("sha256",{}).get(source)!=digest:
+                raise IOError("Archive-only source changed; publication stopped")
         journal=DATA_DIR/"tv-publications";journal.mkdir(parents=True,exist_ok=True)
         path=journal/f"{transfer_id}.json";tmp=path.with_suffix(".tmp")
         # Record the exact identity before the first publication write.
@@ -171,6 +179,9 @@ def commit_plan(plan):
                 if _hash(dst)!=digest:raise IOError("Published file verification failed")
             finally:
                 if temp.exists():temp.unlink()
+        for item in plan.get("archive_only",[]):
+            source=item["source"]
+            if _hash(Path(source))!=digests[source]:raise IOError("Archive-only source changed; publication stopped")
         plan["status"]="published"
         plan["verified"]=True
         plan["sha256"]=digests

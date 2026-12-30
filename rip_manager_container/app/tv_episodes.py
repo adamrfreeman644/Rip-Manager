@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlencode
 import httpx
-import archive, db, media_prep, tv_specials
+import archive, db, media_prep, tv_chapters, tv_specials
 
 API = 'https://api.tvmaze.com'
 
@@ -42,7 +42,7 @@ def catalogue(job):
     if len(matches)!=1:
         return None
     ident=matches[0]['id']
-    episodes=[{'number':e['number'],'title':e['name'],'runtime':e.get('runtime')}
+    episodes=[{'number':e['number'],'title':e['name'],'runtime':e.get('runtime'),'summary':re.sub(r'<[^>]+>',' ',str(e.get('summary') or ''))[:350]}
               for e in _get(f'/shows/{ident}/episodes') if isinstance(e,dict) and e.get('season')==season
               and isinstance(e.get('number'),int) and 1<=e['number']<=999 and isinstance(e.get('name'),str)]
     if not episodes or len({e['number'] for e in episodes})!=len(episodes):
@@ -129,6 +129,7 @@ def details(transfer_id):
     except ValueError: cat=None
     return {'transfer_id':transfer_id,'title':job['title'],'season':job['season'],'disc':job['disc'],
             'series':_series(job),'tracks':_tracks(folder,files),'catalogue':cat, 'dvd_orders':dvd_context(cat,job['season']),
+            'chapter_suggestion':tv_chapters.suggest(folder,files),
             'search_url':'https://www.google.com/search?'+urlencode({'q':f"{job['title']} {job['year']} season {job['season']} DVD disc {job['disc']} episode list"})}
 
 
@@ -170,10 +171,16 @@ def preview(transfer_id, assignments, evidence):
     if len({a['path'] for a in assignments})!=len(files) or {a['path'] for a in assignments}!=set(expected):
         raise ValueError('Assignments must cover the verified track inventory exactly')
     series,season,tv=_season_folder(job)
-    nn=int(job['season']); seen=set(); targets=set(); rows=[]
+    nn=int(job['season']); seen=set(); targets=set(); rows=[]; archived=[]; reviewed=[]
     for a in sorted(assignments,key=lambda a:a['path']):
         src=expected[a['path']]; role=a['role']; number=a.get('number'); title=a.get('title') or ''
         title=re.sub(r'[\x00-\x1f]',' ',str(title)).strip()
+        reason=a.get('reason')
+        assignment=dict(a)
+        # Do not change the identity of previously published episode/extra assignments.
+        if role!='archive_only' and reason is None: assignment.pop('reason',None)
+        elif role!='archive_only': raise ValueError('Archive reasons are only valid for archive-only tracks')
+        reviewed.append(assignment)
         if any(x.is_file() and x!=src and (x.name.startswith(src.stem+'.') or x.name.startswith(src.stem+'-')) for x in src.parent.iterdir()):
             raise ValueError('Track sidecars require paired review')
         duration=media_prep._duration(src)
@@ -189,14 +196,20 @@ def preview(transfer_id, assignments, evidence):
                 raise FileExistsError('Different file already occupies the episode number')
         elif role=='extra' and number is None:
             dst=season/'extras'/(f'Disc {job["disc"]:02d} - '+media_prep._safe(title or src.stem)[:120]+src.suffix.lower())
-        else: raise ValueError('Choose episode or extra for each track')
+        elif role=='archive_only' and number is None and not title:
+            if not isinstance(reason,str) or not 5<=len(reason.strip())<=160 or re.search(r'[\x00-\x1f]',reason):
+                raise ValueError('Record a reason for each archive-only track (5 to 160 characters)')
+            assignment['reason']=reason.strip()
+            archived.append({'source':str(src),'duration_seconds':duration,'role':role,'reason':reason.strip()})
+            continue
+        else: raise ValueError('Choose episode, extra or archive only for each track; archived tracks have no title or episode number')
         if not tv_specials._under(dst,tv) or str(dst).casefold() in targets: raise ValueError('Unsafe or duplicate destination')
         targets.add(str(dst).casefold());rows.append({'source':str(src),'target':str(dst),'duration_seconds':duration,'role':role})
     if not seen: raise ValueError('At least one episode must be identified')
-    identity={'series':series,'season':nn,'assignments':sorted(assignments,key=lambda a:a['path']),'evidence':evidence}
+    identity={'series':series,'season':nn,'assignments':reviewed,'evidence':evidence}
     if _journal(transfer_id).exists() and json.loads(_journal(transfer_id).read_text()).get('identity')!=identity:
         raise ValueError('This disc already has a different verified publication')
-    return {'transfer_id':transfer_id,'title':job['title'],'identity':identity,'files':rows,'source_retained':True}
+    return {'transfer_id':transfer_id,'title':job['title'],'identity':identity,'files':rows,'archive_only':archived,'source_retained':True}
 
 
 def publish(transfer_id, assignments, evidence):
@@ -209,5 +222,10 @@ def automatically_publish(transfer_id, job):
     _,folder,files=tv_specials._verified_disc(transfer_id,season_zero=False)
     tracks=_tracks(folder,files); cat=catalogue(job)
     assignments=match(job,tracks,cat)
-    if not assignments: return None
+    if not assignments:
+        import tv_disc_evidence
+        verified=tv_disc_evidence.match(job,folder,tracks,cat)
+        if not verified:return None
+        assignments,evidence=verified
+        return publish(transfer_id,assignments,evidence)
     return publish(transfer_id,assignments,f"Exact source episode title or number and matching runtime; {cat['source']} {cat['url']}")

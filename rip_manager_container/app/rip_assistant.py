@@ -72,14 +72,29 @@ def status_text():
     for d in sorted(cached,key=lambda d:str(d.get('name'))):
         name=str(d.get('name','')).upper(); p=disc_intake.get(n['id'],name); j=jobs.get(name,{})
         tray=d.get('tray') or (d.get('media') or {}).get('tray') or 'unknown'
-        if j.get('state') in ACTIVE_JOB_STATES:
-            active_count+=1; title=j.get('title') or 'Unknown disc'; progress=j.get('progress'); result.append(f"{name}: {j['state']} {title}"+(f' — {progress:.0f}%' if isinstance(progress,(int,float)) else ''))
+        enabled=nodes.drive_preference(n['id'],name,'enabled',True)
+        active=d.get('active_job')
+        if j.get('state') in ACTIVE_JOB_STATES or active:
+            active_count+=1
+            active_status=active if isinstance(active,dict) else {}
+            state=active_status.get('state') or (j.get('state') if j.get('state') in ACTIVE_JOB_STATES else 'active')
+            title=active_status.get('title') or (j.get('title') if j.get('state') in ACTIVE_JOB_STATES else None) or 'Unknown disc'
+            progress=active_status.get('progress',j.get('progress') if j.get('state') in ACTIVE_JOB_STATES else None)
+            detail=f"{state} {title}"+(f' — {progress:.0f}%' if isinstance(progress,(int,float)) else '')
         elif p:
-            waiting_count+=1;result.append(f"{name}: waiting for {p['title']} (disc {p['disc'] or 1})")
-        else:result.append(f"{name}: {tray}")
+            waiting_count+=1;detail=f"waiting for {p['title']} (disc {p['disc'] or 1})"
+        else:detail=f"tray {tray}"
+        if not enabled:
+            result.append(f"{name}: disabled (do not use); {detail}")
+        elif not d.get('exists',True):
+            result.append(f"{name}: unavailable; {detail}")
+        elif not active and j.get('state') not in ACTIVE_JOB_STATES and not p and tray=='open':
+            result.append(f"{name}: enabled, tray open (ready for a disc)")
+        else:
+            result.append(f"{name}: enabled; {detail}")
     transfers=db.query('''SELECT j.title,j.season,j.disc,q.state,q.error,q.ai_state FROM transfer_queue q JOIN jobs_history j USING(manager_job_id) WHERE j.node_id=? ORDER BY q.id DESC LIMIT 8''',(n['id'],))
     if result:
-        prefix=f'{active_count} drive(s) working, {waiting_count} waiting for a disc.' if active_count or waiting_count else 'All drives are idle.'
+        prefix=f'{active_count} drive(s) working, {waiting_count} waiting for a disc.' if active_count or waiting_count else 'No active rip jobs or waiting intakes on this node.'
         result.insert(0,prefix)
     if transfers:
         result.append('Recent transfers:')
@@ -168,7 +183,7 @@ def _natural_chat(msg, history, current, jobs, jellyfin):
 def _short_status(current):
     lines=current.splitlines()
     if not lines:return current
-    if lines[0].startswith(("All drives", "0 drive(s)","1 drive(s)","2 drive(s)","3 drive(s)","4 drive(s)")):
+    if lines[0].startswith(("All drives", "No active rip jobs", "0 drive(s)","1 drive(s)","2 drive(s)","3 drive(s)","4 drive(s)")):
         drives=[x for x in lines[1:] if re.match(r"^[A-D]:",x)]
         review=sum("verified in review" in x for x in lines)
         return lines[0]+(" "+("; ".join(drives))+"." if drives else "")+(f" {review} recent TV disc(s) need identification." if review else "")
@@ -228,6 +243,31 @@ def _friendly_fallback(msg,current,jf):
         return f"Jellyfin lists {total if jf.get('complete_day') else 'at least '+str(total)} movie(s) or episode(s) dated {jf['date']}: "+", ".join(names)+("." if total<=8 else f", and {total-8} more.")
     return _short_status(current)
 
+def _inventory_question(msg):
+    # "My physical discs still need ripping" is a catalogue question, not a
+    # count of jobs currently in the engine. Do not swallow date/history counts.
+    if re.search(r"(?i)\b(?:today|yesterday|last (?:night|week|month)|this (?:week|month)|failed|completed|currently ripping|being ripped|in progress)\b",msg):
+        return False
+    physical=bool(re.search(r"(?i)\bphysical (?:list|inventory|collection|discs?|disks?|dvds?)\b",msg))
+    count=bool(re.search(r"(?i)\b(?:how many|count|number of|total)\b",msg))
+    disc=bool(re.search(r"(?i)\b(?:discs?|disks?|dvds?)\b",msg))
+    remaining=bool(re.search(r"(?i)\b(?:to rip|need(?:s|ed)? ripping|need(?:s)? to be ripped|still need(?:s)? to rip|left(?: to rip)?|remaining|not yet ripped|haven't ripped)\b",msg))
+    # Preserve the existing shorthand "How many are left?".
+    return (physical and (count or remaining or re.fullmatch(r"(?i)\s*(?:my )?physical (?:list|inventory|collection)[?.!]?\s*",msg))) or (count and remaining and (disc or re.search(r"(?i)\bhow many (?:are )?(?:left|need ripping)\b",msg)))
+
+
+def _drive_question(msg):
+    return bool(re.search(r"(?i)\b(?:which|what) drives?\b[^?.!]{0,100}\b(?:safe|ready|available|usable|enabled|disabled|idle|use|free)\b|\bdrive status\b",msg))
+
+
+def _drive_answer():
+    try:
+        status=_short_status(status_text())
+    except Exception:
+        status="Current drive status is unavailable."
+    return status+" Drive readiness is based on recent controller data, not a physical health test."
+
+
 async def _chat(scope,msg):
     history=assistant_context.history(scope)
     if assistant_context.clean(msg)=="[credential-like message omitted]":
@@ -242,14 +282,28 @@ async def _chat(scope,msg):
         if failed["interrupted"]:text+=f" {failed['interrupted']} additional attempts were interrupted."
         if failed["titles"]:text+=" "+", ".join(failed["titles"])+"."
         return {"reply":text}
-    # Physical list questions use imported sheet evidence, not LLM guesses.
+    # Count catalogue entries using the exact Physical List filter, not live jobs.
+    # Handle a compound drive-status question without handing numbers to the model.
     import inventory
-    if re.search(r"(?i)\b(?:physical (?:list|inventory|collection)|how many (?:discs|disks|dvds).*rip|how many (?:are )?(?:left|need ripping))\b",msg):
-        rows=inventory.all_items()
-        if rows:
-            total=sum(x["physical_confirmed"] for x in rows)
-            remaining=sum(inventory.to_rip(x) for x in rows)
-            return {"reply":f"The physical list has {total} entries, with {remaining} marked to rip and not yet marked ripped or on Byte-Me. {len(rows)-total} entries need ownership review. The queue excludes adequate-resolution exact Jellyfin title matches from the latest check."}
+    if _inventory_question(msg):
+        try:
+            rows=inventory.all_items()
+            if not rows:
+                text="The physical list has no catalogue entries to count."
+            else:
+                total=sum(bool(x["physical_confirmed"]) for x in rows)
+                review=len(rows)-total
+                remaining=sum(inventory.to_rip(x) for x in rows)
+                text=(f"{remaining} of {total} confirmed physical catalogue entries are still marked To rip. "
+                      f"{review} {'entry needs' if review==1 else 'entries need'} ownership review. The To rip filter excludes discs marked ripped/on storage "
+                      "and covered Jellyfin title matches unless explicitly kept to rip.")
+        except Exception:
+            text="I couldn't read the physical list, so I can't confirm how many discs still need ripping."
+        if _drive_question(msg):
+            text+="\n"+_drive_answer()
+        return {"reply":text}
+    if _drive_question(msg):
+        return {"reply":_drive_answer()}
     place=re.match(r"(?i)^\s*(?:where (?:is|are)|which shelf (?:is|are))\s+(.+?)\s*[?.!]*$",msg)
     if place and not re.search(r"(?i)\b(?:jellyfin|drive|node|file|folder|transfer|rip manager)\b",place[1]):
         matches=[x for x in inventory.search(place[1]) if x["physical_confirmed"] and (x["shelf"] or x["position"])]
@@ -336,7 +390,7 @@ def _clarification(intent):
     missing=[]
     if len(intent.drives)!=1:missing.append('which physical drive (A, B, C or D)')
     if not intent.title:missing.append('the disc title')
-    if not intent.year:missing.append('the release year')
+    if not intent.year and intent.title:missing.append('the release year')
     if not intent.media_type:missing.append('movie, TV, music or audiobook')
     if intent.media_type=='tv':
         if intent.season is None:missing.append('season number')
@@ -425,6 +479,95 @@ async def reply(scope,msg,images=()):
         return result
 
 
+
+# Only user-authored words select a title; history is evidence, never permission.
+def _series_key(title):
+    return re.sub(r'(?i)\s*:\s*(?:the )?complete(?: series)?\s*$', '', str(title or '')).strip().casefold()
+
+def _series_rows():
+    try:
+        return [dict(r) for r in db.query("SELECT title,year,media_type,season,disc,state FROM jobs_history WHERE media_type='tv' AND season IS NOT NULL ORDER BY updated_at DESC LIMIT 2000")]
+    except Exception:
+        return []
+
+def _mentioned_series(text, rows):
+    keys={_series_key(r['title']) for r in rows if r.get('title') and not re.fullmatch(r'(?i)season\s+\d+\s+(?:disc|disk)\s+\d+',r['title'].strip())}
+    return {k for k in keys if k and re.search(r'(?<!\w)'+re.escape(k)+r'(?!\w)', text.casefold())}
+
+def _series_identity(key, rows):
+    found=[r for r in rows if _series_key(r.get('title'))==key]
+    years={r['year'] for r in found if r.get('year')}
+    if len(years)!=1:return {}
+    title=next((r['title'] for r in found if r['title'].strip().casefold()==key),None)
+    if not title:return {}
+    return {'title':title,'year':next(iter(years)),'media_type':'tv'}
+
+def _recent_series(scope, rows):
+    for turn in reversed(assistant_context.history(scope)):
+        if turn.get('role')!='user':continue
+        keys=_mentioned_series(turn.get('text',''),rows)
+        if keys:return next(iter(keys)) if len(keys)==1 else None
+    return None
+
+# A narrowly scoped shorthand, not arbitrary free text or a hypothetical plan.
+_SHORT_DISC=re.compile(r'(?i)^\s*(?:season\s+(\d{1,3})\s+(?:disc|disk)\s+(\d{1,3}))\s+(?:is\s+)?(?:in|into)\s+(?:drive\s+)?([a-d])\s*[.!]?\s*$')
+
+def _contextual_intake(scope,msg,draft=None):
+    m=_SHORT_DISC.fullmatch(msg)
+    if m:
+        season,disc,drive=int(m[1]),int(m[2]),m[3].upper()
+        if not disc:return None
+        rows=_series_rows(); key=_recent_series(scope,rows)
+        ident=_series_identity(key,rows) if key else {}
+        return Intent(action='intake',drives=[drive],season=season,disc=disc,media_type='tv',**{k:v for k,v in ident.items() if k!='media_type'})
+    if not draft or draft.get('action') not in {'intake','clarify'} or not (draft.get('title') or draft.get('media_type') or draft.get('season') is not None or draft.get('disc') is not None):return None
+    d=dict(draft);d['action']='intake';d['question']=None
+    t=msg.strip().rstrip('.!').strip()
+    # Merge explicit, bounded answers into draft; never reparse or lose fields.
+    if re.fullmatch(r'(?:19|20)\d{2}',t):d['year']=int(t)
+    elif t.casefold() in {'tv','television','movie','film','music','audiobook'}:
+        d['media_type']={'television':'tv','film':'movie'}.get(t.casefold(),t.casefold())
+    elif (m:=re.fullmatch(r'(?i)season\s+(\d{1,3})\s+(?:disc|disk)\s+(\d{1,3})',t)) and int(m[2])>0:
+        d.update(season=int(m[1]),disc=int(m[2]),media_type='tv')
+    elif (m:=re.fullmatch(r'(?i)(season|disc|disk)\s+(\d{1,3})',t)):
+        field='season' if m[1].casefold()=='season' else 'disc'
+        if field=='disc' and not int(m[2]):return None
+        d[field]=int(m[2])
+        if field=='season':d['media_type']='tv'
+    elif re.fullmatch(r'(?i)(?:drive\s+)?[a-d]',t):d['drives']=[t[-1].upper()]
+    elif not d.get('title') and not re.search(r'(?i)\b(?:what|when|where|how|why|is|are|can|could|should|eject|close|cancel|status|progress)\b|\?',t):
+        rows=_series_rows();keys=_mentioned_series(t,rows)
+        ident=_series_identity(next(iter(keys)),rows) if len(keys)==1 else {}
+        if not ident or _series_key(t)!=_series_key(ident['title']):return None
+        for k,v in ident.items():
+            if d.get(k) is None:d[k]=v
+    else:return None
+    return Intent.model_validate(d)
+
+def _series_disc_answer(scope,msg):
+    # Only answer a question about completed discs, not Jellyfin episodes or advice.
+    if not re.search(r'(?i)\b(?:disc|disk|season)s?\b',msg) or not re.search(r'(?i)\b(?:ripped|finished|complete|completed)\b',msg):return None
+    if re.search(r'(?i)\b(?:jellyfin|episode|yesterday|today|last|fail|failed|month|week|days|not ripped|left to rip|still need)\b',msg):return None
+    rows=_series_rows();keys=_mentioned_series(msg,rows)
+    if len(keys)>1:return None
+    if not keys and re.match(r'(?i)^\s*(?:all of |is |has |including |and |what about |did )?season\s+\d+',msg):
+        key=_recent_series(scope,rows)
+        if key:keys={key}
+    if len(keys)!=1:return None
+    key=next(iter(keys));ident=_series_identity(key,rows)
+    if not ident:return None
+    rows=[r for r in rows if _series_key(r['title'])==key and r.get('year')==ident['year']]
+    season=re.search(r'(?i)\bseason\s+(\d{1,3})\b',msg)
+    selected=int(season[1]) if season else None
+    groups={}
+    for r in rows:
+        if r.get('season') is None or not r.get('disc') or (selected is not None and r['season']!=selected):continue
+        if r['state']=='complete':groups.setdefault(r['season'],set()).add(r['disc'])
+    if not groups:return f"I don't have a completed rip recorded for {ident['title']}"+(f" season {selected}." if selected is not None else ".")
+    parts=[f"Season {n}: discs "+', '.join(map(str,sorted(ds))) for n,ds in sorted(groups.items())]
+    return f"Completed rip records for {ident['title']} ({ident['year']}): "+'; '.join(parts)+'. This confirms the listed discs, not the total number of discs in the season or Jellyfin indexing.'
+
+
 async def _reply_inner(scope,state,msg,images):
     pending=state.get('pending')
     if pending and time.time()>pending['expires']:state.pop('pending',None);pending=None
@@ -444,11 +587,14 @@ async def _reply_inner(scope,state,msg,images):
         state.pop('draft',None);state.pop('cover',None)
     if not images and re.fullmatch(r'(?i)(status|progress)',msg):
         return {'reply':_short_status(status_text())}
-    if _read_only(msg,images,state.get('draft')):
+    contextual=None if images else _contextual_intake(scope,msg,state.get('draft'))
+    if contextual is None and _read_only(msg,images,state.get('draft')):
         # Context can answer questions, never authorize a physical command.
+        direct=_series_disc_answer(scope,msg)
+        if direct:return {'reply':direct}
         return await _chat(scope,msg)
     try:
-        cover=state.get('cover','')
+        cover='' if not images and _SHORT_DISC.fullmatch(msg) else state.get('cover','')
         if images:
             printed=await asyncio.to_thread(_ocr,images)
             try: visual=await asyncio.to_thread(_vision,images)
@@ -459,8 +605,8 @@ async def _reply_inner(scope,state,msg,images):
         code=_barcode(msg+' '+cover); catalogue=[]
         if code and db.get_setting_bool('upc_lookup',True):
             found=await upc.lookup(code); catalogue=found.get('matches',[])[:4]
-        intent=await asyncio.to_thread(_model,msg,state.get('draft'),cover,catalogue)
-        intent=enrich(intent,msg,state.get('draft'))
+        intent=contextual if contextual is not None else await asyncio.to_thread(_model,msg,state.get('draft'),cover,catalogue)
+        if contextual is None:intent=enrich(intent,msg,state.get('draft'))
     except Exception:
         return {'reply':'The local AI or metadata lookup could not answer safely. No changes made.\n'+status_text()}
     if intent.action=='status':return {'reply':status_text()}
