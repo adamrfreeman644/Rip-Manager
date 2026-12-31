@@ -1075,6 +1075,48 @@ function opticalDriveRows(drives) {
   return `<div class="stats-subtitle">Optical drive read speeds</div><div class="drive-list">${rows}</div>`;
 }
 
+// Use actual output byte rates from the SSD-mounted node, not changes in disk usage
+// (a completed transfer removes an entire directory at once).
+const ripFlow = { samples: new Map(), rate: null, status: "Measuring…", time: 0 };
+const flowMb = bytes => bytes == null ? "—" : (bytes / 1e6).toFixed(1) + " MB/s";
+function sampleArrayFlow(rows, now) {
+  const candidates = rows.filter(row => String(row.source_dir || "").startsWith("/rip-nodes/wyse-ssd/") && String(row.destination_dir || "").startsWith("/media/"));
+  const copying = candidates.filter(row => row.state === "copying");
+  let sum = 0, measured = 0;
+  const next = new Map();
+  for (const row of copying) {
+    const key = String(row.id) + ":" + String(row.started_at);
+    const bytes = row.bytes_copied == null ? NaN : Number(row.bytes_copied);
+    if (!Number.isFinite(bytes) || bytes < 0) continue;
+    const previous = ripFlow.samples.get(key);
+    if (previous && now > previous.time && now - previous.time <= 20 && bytes >= previous.bytes) {
+      sum += (bytes - previous.bytes) / (now - previous.time);
+      measured++;
+    }
+    next.set(key, { bytes, time: now });
+  }
+  ripFlow.samples = next;
+  ripFlow.time = now;
+  ripFlow.rate = copying.length ? (measured === copying.length ? sum : null) : 0;
+  ripFlow.status = copying.length ? (ripFlow.rate == null ? "Measuring…" : copying.length + " copying")
+    : candidates.some(row => row.state === "verifying" || row.state === "publishing") ? "Verifying / publishing"
+    : candidates.some(row => row.state === "queued") ? "Waiting to move" : "Idle";
+}
+function renderRipFlow() {
+  const entry = State.stats.find(item => item.stats?.disks?.ripping?.path === "/mnt/wyse-ssd-rips");
+  const fresh = entry?.online && (Date.now() / 1000 - Number(entry.fetched_at)) < 20;
+  const drives = fresh ? entry.stats.optical_drives || [] : [];
+  const active = drives.filter(drive => ["starting", "ripping"].includes(drive.state));
+  const known = active.filter(drive => drive.bytes_per_second != null && Number.isFinite(Number(drive.bytes_per_second)) && Number(drive.bytes_per_second) >= 0);
+  const incoming = fresh && drives.length && known.length === active.length ? known.reduce((sum, drive) => sum + Number(drive.bytes_per_second), 0) : null;
+  const arrayFresh = Date.now() / 1000 - ripFlow.time < 20;
+  return `<section class="node-card rip-flow"><div class="node-name">Live rip data flow</div>
+    <div class="rip-flow-grid">
+      <div class="kpi"><div class="k">WYSE → SSD INTAKE</div><div class="v">${esc(flowMb(incoming))}</div><small>${fresh ? active.length + " reading drives" : "Intake telemetry unavailable"}</small></div>
+      <div class="kpi"><div class="k">SSD → HDD ARRAY</div><div class="v">${esc(flowMb(arrayFresh ? ripFlow.rate : null))}</div><small>${esc(arrayFresh ? ripFlow.status : "Measuring…")}</small></div>
+    </div><small class="rip-flow-note">Rip file output and verified Mover copy rates, sampled live. Other server activity and partial-recovery copies are not included.</small></section>`;
+}
+
 function renderStatsPage() {
   const box=$("#statsPageContent");
   if(!box)return;
@@ -1119,7 +1161,7 @@ function renderStatsPage() {
     }).join("")
     : `<div class="note">No statistics available.</div>`;
 
-  box.innerHTML=`${manager}<div class="stats-grid">${cards}</div>`;
+  box.innerHTML=`${manager}${renderRipFlow()}<div class="stats-grid">${cards}</div>`;
   updateRelativeTimes();
 }
 
@@ -2530,7 +2572,11 @@ async function refresh(announce = false) {
 
     renderGrid();
 
-    if (location.pathname === "/stats") renderStatsPage();
+    if (location.pathname === "/stats") {
+      try { sampleArrayFlow(await api("/archive/mover/transfers"), Date.now()/1000); }
+      catch { ripFlow.time = 0; ripFlow.samples.clear(); }
+      if (location.pathname === "/stats") renderStatsPage();
+    } else { ripFlow.time = 0; ripFlow.samples.clear(); }
     // Keep an open drive popup honest instead of showing a frozen snapshot.
     if (!$("#genericModal").classList.contains("hidden") && State.openDriveKey) {
       const liveDrive = State.drives.find((drive) =>
@@ -2901,6 +2947,16 @@ document.addEventListener("visibilitychange", () => {
   const locked = !$("#loginModal").classList.contains("hidden");
   if (!locked) refresh();
 });
+
+// Android may report the layout viewport rather than the visible viewport.
+function syncVisibleDashboardHeight() {
+  const vv = window.visualViewport;
+  const height = Math.floor(Math.min(window.innerHeight, vv && vv.scale === 1 ? vv.height : window.innerHeight));
+  if (height > 0) document.documentElement.style.setProperty("--rip-visible-height", height + "px");
+}
+syncVisibleDashboardHeight();
+window.addEventListener("resize", syncVisibleDashboardHeight);
+window.visualViewport?.addEventListener("resize", syncVisibleDashboardHeight);
 
 initialise();
 setInterval(updateRelativeTimes, 1000);
