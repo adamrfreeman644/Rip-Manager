@@ -278,8 +278,11 @@ def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
 
 
 def init_db() -> None:
+    # Additive migration, independent from the existing rip history.
+    from disc_queue import SCHEMA as QUEUE_SCHEMA
     with write() as conn:
         conn.executescript(SCHEMA)
+        conn.executescript(QUEUE_SCHEMA)
 
         # Columns added after 0.7.1. Existing databases are upgraded in place
         # so job history and node configuration survive the update.
