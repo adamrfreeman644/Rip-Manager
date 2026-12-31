@@ -18,6 +18,10 @@ def norm(value):
     return re.sub(r'[^a-z0-9]+', '', str(value or '').casefold())
 
 
+def series_key(value):
+    return norm(re.sub(r'^\s*the\s+', '', str(value or ''), count=1, flags=re.I))
+
+
 def _get(path, params=None):
     # Only a public catalogue title and season are sent, not files or local paths.
     try:
@@ -30,24 +34,32 @@ def _get(path, params=None):
 
 
 def catalogue(job):
-    """Find one exact title and series premiere year; never use fuzzy results."""
+    """Find one title (optional leading The) and premiere year; never use fuzzy results."""
     title=str(job.get('title') or '')
     year=job.get('year'); season=job.get('season')
     if not title or not year or not isinstance(season,int) or season<1:
         return None
-    matches=[r['show'] for r in _get('/search/shows', {'q':title}) if isinstance(r,dict)
-             and isinstance(r.get('show'),dict) and norm(r['show'].get('name'))==norm(title)
-             and str(r['show'].get('premiered') or '')[:4]==str(year)
-             and isinstance(r['show'].get('id'),int)]
+    # Treat only a leading "The " as optional; all other words, premiere year
+    # and a single provider identity must agree.
+    alternate = re.sub(r'^\s*the\s+', '', title, count=1, flags=re.I)
+    if alternate == title: alternate = 'The ' + title
+    matches={}
+    for query in dict.fromkeys((title,alternate)):
+        for result in _get('/search/shows', {'q':query}):
+            show=result.get('show') if isinstance(result,dict) else None
+            if (isinstance(show,dict) and series_key(show.get('name'))==series_key(title)
+                    and str(show.get('premiered') or '')[:4]==str(year)
+                    and isinstance(show.get('id'),int)):
+                matches[show['id']]=show
     if len(matches)!=1:
         return None
-    ident=matches[0]['id']
+    ident,show=next(iter(matches.items()))
     episodes=[{'number':e['number'],'title':e['name'],'runtime':e.get('runtime'),'summary':re.sub(r'<[^>]+>',' ',str(e.get('summary') or ''))[:350]}
               for e in _get(f'/shows/{ident}/episodes') if isinstance(e,dict) and e.get('season')==season
               and isinstance(e.get('number'),int) and 1<=e['number']<=999 and isinstance(e.get('name'),str)]
     if not episodes or len({e['number'] for e in episodes})!=len(episodes):
         return None
-    return {'source':'TVmaze (CC BY-SA)', 'url':f'https://www.tvmaze.com/shows/{ident}', 'show_id':ident, 'episodes':episodes}
+    return {'source':'TVmaze (CC BY-SA)', 'url':f'https://www.tvmaze.com/shows/{ident}', 'show_id':ident, 'show_title':show['name'], 'episodes':episodes}
 
 
 def dvd_context(cat, season):
@@ -76,16 +88,28 @@ def _season_folder(job):
         raise ValueError('TV library root is unavailable')
     series=_series(job); show=tv/series
     # Reuse one exact or clearly labelled complete-box-set folder; never create a duplicate.
-    title=norm(job['title']); year=str(job['year'])
+    title=series_key(job['title']); year=str(job['year'])
     aliases=[]
     for other in tv.iterdir():
         if not other.is_dir() or other==show: continue
         stem=re.sub(r'\s*\(\d{4}\)$','',other.name)
-        if norm(stem) in {title,title+'complete',title+'thecompletecollection',title+'completecollection'} and other.name.endswith(f' ({year})'):
+        if series_key(stem) in {title,title+'complete',title+'thecompletecollection',title+'completecollection'} and other.name.endswith(f' ({year})'):
             aliases.append(other)
     if len(aliases)>1 or (show.exists() and aliases):
         raise ValueError('Multiple matching series folders require review before publication')
-    if len(aliases)==1: show=aliases[0]
+    if len(aliases)==1:
+        show=aliases[0]
+        stem=re.sub(r'\s*\(\d{4}\)$','',show.name)
+        if series_key(stem)==title:
+            # Keep the exact existing library title, including its leading article.
+            series=tv_specials._safe_name(show.name)
+    elif not show.exists():
+        # A new folder uses the uniquely verified catalogue title when available.
+        try: cat=catalogue(job)
+        except ValueError: cat=None
+        if cat and cat.get('show_title'):
+            series=tv_specials._safe_name(f"{cat['show_title']} ({year})")
+            show=tv/series
     n=int(job['season'])
     existing=[show/x for x in {f'Season {n}',f'Season {n:02d}'} if (show/x).exists()]
     if len(existing)>1: raise ValueError('Multiple season folders require review')
