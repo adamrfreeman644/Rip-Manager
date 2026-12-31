@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException
 
 import db
 import disc_intake
+import disc_queue
 import jobs as job_history
 from models import RipRequest
 import nodes as node_client
@@ -32,6 +33,7 @@ def _ensure_drive_enabled(node_id: str, drive: str) -> None:
 
 async def _start(node: sqlite3.Row, drive: str, req: RipRequest, auto_started: bool = False) -> dict:
     _ensure_drive_enabled(node["id"], drive)
+    disc_queue.guard_manual(node["id"], drive)
     auto_eject = db.get_setting_bool("auto_eject", True)
     result = await node_client.post(node, f"/drives/{drive}/rip", req.node_payload(auto_eject))
     job_history.record_started_job(node["id"], drive, req.model_dump(), result, auto_started)
@@ -65,6 +67,7 @@ async def wait_for_disc(node_id: str, drive_name: str, req: RipRequest):
     """
     node, drive = _drive(node_id, drive_name)
     _ensure_drive_enabled(node_id, drive)
+    disc_queue.guard_manual(node_id, drive)
     cached = node_client.find_cached_drive(node_id, drive)
     # The operator may insert a disc and immediately press Start before the
     # background poll refreshes its cache. Ask the node directly so a stale
@@ -85,6 +88,7 @@ async def wait_for_disc(node_id: str, drive_name: str, req: RipRequest):
         result = await _start(node, drive, req)
         return {"ok": True, "started": True, "message": f"{drive} started", "result": result}
 
+    disc_queue.guard_manual(node_id, drive)
     disc_intake.queue(node_id, drive, req)
 
     opened = False
@@ -126,6 +130,7 @@ async def retry(node_id: str, drive_name: str):
     node, drive = _drive(node_id, drive_name)
     _ensure_drive_enabled(node_id, drive)
 
+    disc_queue.guard_manual(node_id, drive)
     previous = job_history.latest_job_for_drive(node_id, drive)
     if not previous or not previous["title"]:
         raise HTTPException(status_code=404, detail=f"No previous rip is recorded for {drive}")
