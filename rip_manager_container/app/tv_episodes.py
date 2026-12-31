@@ -225,6 +225,9 @@ def automatically_publish(transfer_id, job):
     if not assignments:
         import tv_disc_evidence
         verified=tv_disc_evidence.match(job,folder,tracks,cat)
+        if not verified:
+            import tv_edition_evidence
+            verified=tv_edition_evidence.match(job,folder,tracks,cat)
         if not verified:return None
         assignments,evidence=verified
         return publish(transfer_id,assignments,evidence)
