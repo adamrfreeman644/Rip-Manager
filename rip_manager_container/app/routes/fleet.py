@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Query
 
 import db
 import disc_intake
+import disc_queue
 import jobs as job_history
 from models import NodeCreate, NodeDeleteRequest, NodeUpdate
 import poller
@@ -144,6 +145,7 @@ def drives():
     waiting = {(row["node_id"], row["drive"]): disc_intake.to_dict(row) for row in db.query("SELECT * FROM pending_intake")}
 
     out = []
+    queued = disc_queue.reservations()
     for node in nodes:
         cached = cache.get(node["id"])
         if not cached:
@@ -158,6 +160,7 @@ def drives():
                 "fetched_at": cached["fetched_at"],
                 "manager_drive_id": f"{node['id']}:{name}",
                 "pending_intake": waiting.get((node["id"], name)),
+                "queue_pending": queued.get((node["id"], name)),
             })
     return out
 
