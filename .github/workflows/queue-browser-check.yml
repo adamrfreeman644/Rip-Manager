@@ -1,0 +1,22 @@
+name: Disc Queue phone browser fixtures
+on:
+  push:
+    branches: [disc-queue-retry-20261231]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  queue-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false playwright@1.58.2
+      - run: npx playwright install --with-deps chromium
+      - name: Queue screen phone and desktop
+        run: node rip_manager_container/tests/test_disc_queue_browser.cjs
+      - name: Dashboard separate current-disc and queue popup
+        run: node rip_manager_container/tests/test_queue_dashboard_browser.cjs
