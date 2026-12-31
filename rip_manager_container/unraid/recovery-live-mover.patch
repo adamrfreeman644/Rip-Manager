@@ -1,0 +1,260 @@
+--- mover.py
++++ mover.py
+@@ -6,0 +7 @@
++import errno
+@@ -11,0 +13 @@
++import threading
+@@ -21,0 +24,2 @@
++# One HDD writer across standard mover, quarantine, and interrupted recovery.
++transfer_lock = threading.RLock()
+@@ -159 +163,5 @@
+-    except (OSError, ValueError) as exc:
++    except OSError as exc:
++        if exc.errno in {errno.ESTALE, errno.ENOTCONN, errno.ENETDOWN, errno.ENETUNREACH, errno.EHOSTDOWN, errno.EHOSTUNREACH, errno.ETIMEDOUT, errno.ECONNRESET}:
++            raise
++        raise IOError(f"Source changed or could not be verified; source retained: {exc}") from exc
++    except ValueError as exc:
+@@ -176,0 +185,27 @@
++
++def _fsync_directory(path):
++    fd=os.open(path,os.O_RDONLY | os.O_DIRECTORY)
++    try:
++        os.fsync(fd)
++    finally:
++        os.close(fd)
++
++
++def _sync_tree_directories(root):
++    for directory in sorted((p for p in root.rglob("*") if p.is_dir()), key=lambda p: -len(p.parts)):
++        _fsync_directory(directory)
++    _fsync_directory(root)
++
++
++def _verify_remaining_source(source, digests):
++    """Allow recovery after our own interrupted cleanup, never delete new data."""
++    before = _source_snapshot(source)
++    for path in sorted(source.rglob("*")):
++        if path.is_file():
++            relative = path.relative_to(source)
++            if relative not in digests or _hash(path) != digests[relative]:
++                raise IOError("Remaining source changed; source retained")
++    if before != _source_snapshot(source):
++        raise IOError("Remaining source changed during recovery; source retained")
++
++
+@@ -195,0 +231,134 @@
++def _ssd_originals(digests):
++    return {r:d for r,d in digests.items() if r.parent==Path(".") and r.name in {"disc-info.json","disc-info.txt"}}
++
++
++def _preserve_ssd_sidecars(source,destination,digests):
++    """Idempotently retain original manifest bytes before releasing SSD space."""
++    originals = _ssd_originals(digests)
++    if not originals:
++        return
++    directory = destination / ".ssd-source-sidecars"
++    if directory.is_symlink():
++        raise ValueError("Unexpected SSD source sidecar link")
++    directory.mkdir(exist_ok=True)
++    existing = {p.name for p in directory.iterdir()}
++    allowed={r.name for r in originals}|{f".{r.name}.copying" for r in originals}
++    if existing - allowed:
++        raise IOError("Unexpected files in SSD source sidecars")
++    for relative,digest in originals.items():
++        target = directory / relative
++        if target.is_symlink():
++            raise IOError("Unexpected SSD sidecar link")
++        stage=directory/f".{relative.name}.copying"
++        if stage.is_symlink():
++            raise IOError("Unexpected SSD sidecar stage link")
++        if not target.exists():
++            if stage.exists() and _hash(stage)!=digest:
++                # This reserved filename belongs only to our verified transfer.
++                stage.unlink()
++            if not stage.exists():
++                with (source / relative).open("rb") as src,stage.open("xb") as dst:
++                    shutil.copyfileobj(src,dst)
++                    dst.flush()
++                    os.fsync(dst.fileno())
++            if _hash(stage)!=digest:
++                raise IOError(f"Original sidecar stage verification failed: {relative}")
++            if target.exists():
++                raise FileExistsError("SSD sidecar target appeared")
++            os.rename(stage,target)
++            _fsync_directory(directory)
++        elif stage.exists():
++            if _hash(target)!=digest:
++                raise IOError(f"Original sidecar verification failed: {relative}")
++            stage.unlink()
++        if _hash(target) != digest:
++            raise IOError(f"Original sidecar verification failed: {relative}")
++    _fsync_directory(directory)
++    _fsync_directory(destination)
++
++
++def _checkpoint(transfer_id, owner, source_digests, destination_digests, total, review):
++    """Durable receipt written before promotion, not a proof of promotion."""
++    payload = {"owner": owner, "source": {p.as_posix(): h for p,h in source_digests.items()},
++               "destination": {p.as_posix(): h for p,h in destination_digests.items()},
++               "bytes": total, "review": review}
++    _set(transfer_id, recovery_receipt=json.dumps(payload, sort_keys=True))
++
++
++def _resume_promoted(transfer, job, source, destination, owner):
++    """Only trust a destination from this exact transaction, with verified bytes."""
++    raw = transfer.get("recovery_receipt")
++    if not raw:
++        return False
++    receipt = json.loads(raw)
++    if receipt["owner"] != owner:
++        raise IOError("Recovery receipt destination does not match; source retained")
++    marker = destination / ".rip-manager-owner.json"
++    expected = {Path(p): h for p,h in receipt["destination"].items()}
++    # Archive finalization updates the generated metadata sidecars. Reverify
++    # all other original content byte-for-byte, with exact path inventory.
++    generated = {Path("disc-info.json"),Path("disc-info.txt"),Path("rip-manager-prep.json")}
++    if marker.exists() and (marker.is_symlink() or json.loads(marker.read_text()) != owner):
++        raise IOError("Recovery ownership marker mismatch")
++    actual = {r:p for p,r,_ in _inventory(destination) if r.as_posix() != ".rip-manager-owner.json"}
++    source_expected = {Path(p): h for p,h in receipt["source"].items()}
++    classification_warning=receipt.get("review")
++    ssd_release = _release_verified_source(source,job,classification_warning,classification_warning,False)
++    backup_expected = {Path(".ssd-source-sidecars")/r:h for r,h in _ssd_originals(source_expected).items()} if ssd_release else {}
++    for relative in set(actual)&set(backup_expected):
++        if _hash(actual[relative])!=backup_expected[relative]:
++            raise IOError(f"Original sidecar verification failed: {relative}")
++    backup_stages={Path(".ssd-source-sidecars")/f".{r.name}.copying" for r in _ssd_originals(source_expected)} if ssd_release else set()
++    if set(actual)-generated-set(backup_expected)-backup_stages != set(expected)-generated:
++        raise IOError("Recovery destination inventory changed")
++    for relative in set(expected)-generated:
++        if _hash(actual[relative]) != expected[relative]:
++            raise IOError(f"Recovery destination verification failed: {relative}")
++    _sync_tree_directories(destination)
++    _fsync_directory(destination.parent)
++    warning = classification_warning
++    try:
++        archive.set_final_dir(job["manager_job_id"], destination)
++    except OSError as exc:
++        warning = f"Media copied and verified, but archive sidecars need attention: {exc}"
++    release_source=_release_verified_source(source,job,warning,classification_warning,db.get_setting_bool("mover_delete_source",True))
++    if source.exists() and release_source:
++        try:
++            _verify_remaining_source(source, source_expected)
++            if ssd_release:
++                _preserve_ssd_sidecars(source,destination,source_expected)
++            _verify_remaining_source(source, source_expected)
++            shutil.rmtree(source)
++            if ssd_release:
++                archive.record_process_event(destination,"ssd_staging_released","complete",{"source":str(source),"verified":True})
++        except (OSError,ValueError) as exc:
++            warning = f"Transfer recovered; remaining source retained: {exc}"
++    elif ssd_release and not source.exists() and backup_expected.keys()-actual.keys():
++        # A vanished source must not be reported as a successful SSD cleanup
++        # unless every original sidecar was durably preserved.
++        warning="Transfer recovered; original SSD source sidecars missing, review required"
++    tv_pending = bool(warning and warning.startswith("Verified TV disc held"))
++    movie_pending = bool(warning and warning.startswith("Verified movie held"))
++    ai_enabled = bool(transfer.get("ai_requested") and db.get_setting_bool("local_ai_on_demand",True)
++                      and (job.get("verification") or {}).get("ok") and (job.get("verification") or {}).get("files"))
++    _set(transfer["id"], state="publishing" if tv_pending else "complete", bytes_copied=receipt["bytes"],
++         files_copied=len(receipt["source"]), finished_at=time.time(),
++         error=warning, ai_state="queued" if movie_pending and ai_enabled else None)
++    if tv_pending:
++        try:
++            import tv_specials
++            result=tv_specials.automatically_publish(transfer["id"],job)
++            if not result and job.get("season",0)>0:
++                import tv_episodes
++                result=tv_episodes.automatically_publish(transfer["id"],job)
++            if result:
++                warning=None
++        except (OSError, ValueError, KeyError, TypeError) as exc:
++            warning=f"TV disc verified; episode match needs review: {exc}"
++        finally:
++            _set(transfer["id"],state="complete",error=warning,
++                 ai_state="queued" if warning and ai_enabled else None)
++    if marker.exists():
++        marker.unlink()
++    return True
++
+@@ -198,0 +368,10 @@
++    # A committed receipt must be examined before source-dependent preparation.
++    # A crash after verified source removal can leave only the destination.
++    if transfer.get("recovery_receipt"):
++        prior = json.loads(transfer["recovery_receipt"])
++        recorded = Path(prior["owner"]["destination"])
++        root = Path(db.get_setting("mover_destination_root", "/media")).resolve()
++        if _under(recorded.resolve(), root) and recorded.resolve() == recorded and recorded.exists():
++            previous_owner = {"transfer_id":transfer_id,"job":job["manager_job_id"],"source":str(source),"destination":str(recorded)}
++            if _resume_promoted(transfer, job, source, recorded, previous_owner):
++                return
+@@ -222,0 +402,2 @@
++        if _resume_promoted(transfer, job, source, destination, owner):
++            return
+@@ -308,2 +488,0 @@
+-    os.replace(partial, destination)
+-    (destination/marker_name).unlink()
+@@ -311,0 +491,10 @@
++    destination_digests = {r: digest for r, (digest, _) in prepared_paths.items()} if verified_movie else digests
++    _sync_tree_directories(partial)
++    _checkpoint(transfer_id, owner, digests, destination_digests, total, warning)
++    # An owned folder is promoted only after the receipt is durable.
++    # Never overwrite an unrelated destination, including a race with another writer.
++    if destination.exists():
++        raise FileExistsError(f"Destination already exists: {destination}")
++    os.rename(partial, destination)
++    _fsync_directory(destination.parent)
++    (destination/marker_name).unlink()
+@@ -322 +510,0 @@
+-            # Archive finalization may rewrite the two manifests. Preserve their exact original bytes.
+@@ -324,8 +512 @@
+-                originals = [(relative, digest) for relative, digest in digests.items() if relative.name in ("disc-info.json", "disc-info.txt") and relative.parent == Path(".")]
+-                if originals:
+-                    preserved = destination / ".ssd-source-sidecars"
+-                    preserved.mkdir()
+-                    for relative, digest in originals:
+-                        shutil.copy2(source / relative, preserved / relative)
+-                        if _hash(preserved / relative) != digest:
+-                            raise OSError(f"Original sidecar verification failed: {relative}")
++                _preserve_ssd_sidecars(source,destination,digests)
+@@ -334 +515 @@
+-        except OSError as exc:
++        except (OSError,ValueError) as exc:
+@@ -392 +573,3 @@
+-    row = db.query_one("SELECT * FROM transfer_queue WHERE state='queued' ORDER BY created_at,id LIMIT 1")
++    row = db.query_one(
++        "SELECT * FROM transfer_queue WHERE state='queued' AND (retry_at IS NULL OR retry_at<=?) ORDER BY created_at,id LIMIT 1",
++        (time.time(),))
+@@ -421 +604 @@
+-         started_at=None, finished_at=None)
++         started_at=None, finished_at=None, retry_at=None)
+@@ -433,0 +617,11 @@
++def _copy_serialized(transfer, job):
++    with transfer_lock:
++        return _copy_transfer(transfer,job)
++
++
++def _drain_serialized():
++    import ssd_partial_drain
++    with transfer_lock:
++        return ssd_partial_drain.drain_one()
++
++
+@@ -447 +641 @@
+-                await asyncio.to_thread(_copy_transfer, transfer, job)
++                await asyncio.to_thread(_copy_serialized, transfer, job)
+@@ -452 +646,9 @@
+-                _set(transfer["id"], state="failed", error=str(exc), finished_at=time.time())
++                transient = isinstance(exc, FileNotFoundError) or (isinstance(exc, OSError) and exc.errno in {
++                    errno.ESTALE, errno.ENOTCONN, errno.ENETDOWN, errno.ENETUNREACH,
++                    errno.EHOSTDOWN, errno.EHOSTUNREACH, errno.ETIMEDOUT, errno.ECONNRESET,
++                })
++                if transient:
++                    _set(transfer["id"], state="queued", error=f"Storage unavailable; retrying in 60s: {exc}",
++                         retry_at=time.time()+60, finished_at=None)
++                else:
++                    _set(transfer["id"], state="failed", error=str(exc), finished_at=time.time())
+@@ -456,2 +658 @@
+-                import ssd_partial_drain
+-                if await asyncio.to_thread(ssd_partial_drain.drain_one):
++                if await asyncio.to_thread(_drain_serialized):

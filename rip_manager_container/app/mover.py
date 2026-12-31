@@ -10,6 +10,7 @@ import logging
 import os
 import shutil
 import time
+import threading
 from pathlib import Path
 from typing import Optional
 
@@ -20,6 +21,8 @@ import media_prep
 log = logging.getLogger("rip-manager.mover")
 _task: Optional[asyncio.Task] = None
 _wakeup: Optional[asyncio.Event] = None
+# One HDD writer across standard mover, quarantine, and interrupted recovery.
+transfer_lock = threading.RLock()
 
 
 def _under(path: Path, root: Path) -> bool:
@@ -518,6 +521,11 @@ def cancel(transfer_id: int) -> None:
     _set(transfer_id, state="cancelled", finished_at=time.time())
 
 
+def _copy_serialized(transfer, job):
+    with transfer_lock:
+        return _copy_transfer(transfer,job)
+
+
 async def _loop() -> None:
     global _wakeup
     _wakeup = asyncio.Event()
@@ -531,7 +539,7 @@ async def _loop() -> None:
             import jobs
             job = jobs.row_to_dict(job_row)
             try:
-                await asyncio.to_thread(_copy_transfer, transfer, job)
+                await asyncio.to_thread(_copy_serialized, transfer, job)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:

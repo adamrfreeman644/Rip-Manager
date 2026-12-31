@@ -1,0 +1,12 @@
+# Existing SSD-guarded Manager integration
+
+Apply these patches only to an existing installed Manager with the EXACT listed preimage SHA-256, not to a different release or the normal bundled source. They are zero-context unified diffs to avoid exporting installation-specific paths. Keep an exact backup of every live source and the database; work on a separate staging copy, use `patch --dry-run` with the explicit target file, then apply and check the postimage and compile. Don't restart or replace live files until all optical jobs, transfers and publications are idle.
+
+| File | Expected input SHA-256 | Expected output SHA-256 |
+| --- | --- | --- |
+| mover.py | a43d62b4c17f2f77a35394b57970d2e94bfe1adda4224ed8619c9e5ed6975a4d | a6bd68345570916c687ca40037859ad4341e57884479e26ddb8ca95fee66a4a3 |
+| ssd_partial_drain.py | 83272f321c36406f21ea5c5c65706a4b65d7cc4b024db42522e86259a7bd2a02 | d9382fd490abe5086e735b95139e3c76557df72ad204a4c1edd2ae8e582e6c42 |
+
+In addition, use the branch's exact `rip_manager_container/app/db.py` (input SHA-256 0ca3e6cb16f11d551dee8ba05dac81787fc105d9065c28f94205f0815205ad93), `poller.py` (input SHA-256 8fd5f8c07ae56b49fecf0611116265b56577fb4a6e3f45ba3d63866bf2e6a3ed), and new `outage_recovery.py`. Do not replace the separately modified TV episode matching module or any live configuration. The Manager patch retains the currently installed SSD-only release policy, 300GB intake controls provided by the node, original manifest byte preservation, separate terminal failed-rip drain, and classification-review safety. It adds durable transfer receipts and retry of owned interrupted stages (unknown legacy stages remain untouched), checks every surviving source byte before cleanup, and serializes the three manager copy paths under a single shared writer lock.
+
+Offline evidence: 309 Python tests passed against the integrated Manager/directory fixtures, including interrupted terminal copy, interrupted deletion, unknown stage preservation, SSD source release on verified classification warning, original sidecar preservation and refusal to release on an archive/sidecar error. After further atomic sidecar staging and writer-lock checks, 18 focused tests passed. These are simulations, not a real power outage or installed end-to-end test. Verify the normal existing SSD policy, current library matching, and recovery using a controlled non-production fixture after deployment. The node integration remains documented separately under `node/RECOVERY_LIVE_INTEGRATION.md`.

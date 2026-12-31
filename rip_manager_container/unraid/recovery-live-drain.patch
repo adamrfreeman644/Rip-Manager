@@ -1,0 +1,71 @@
+--- ssd_partial_drain.py
++++ ssd_partial_drain.py
+@@ -20,0 +21,21 @@
++    if dst_root.resolve()!=dst_root: raise ValueError('Unsafe recovery destination')
++    destination=dst_root/source.name
++    stage=dst_root/('.copying-'+source.name)
++    ownership_name='.rip-manager-owner.json'
++    if destination.is_symlink() or stage.is_symlink():raise ValueError('Unexpected recovery symlink')
++    receipt_path=destination/ownership_name
++    if receipt_path.is_file():
++        if receipt_path.is_symlink():raise ValueError('Unexpected recovery ownership link')
++        receipt=json.loads(receipt_path.read_text())
++        if (receipt.get('kind')!='terminal-ssd-drain' or receipt.get('job')!=source.name
++                or receipt.get('source')!=str(source) or receipt.get('destination')!=str(destination)):
++            raise ValueError('Recovery destination receipt does not match this terminal job')
++        digests={Path(r):h for r,h in receipt['files'].items()}
++        mover._verify_destination(destination,digests,receipt)
++        mover._sync_tree_directories(destination)
++        mover._fsync_directory(dst_root)
++        mover._verify_remaining_source(source,digests)
++        check_mount()
++        shutil.rmtree(source)
++        receipt_path.unlink()
++        return destination
+@@ -30 +51 @@
+-    if dst_root.resolve()!=dst_root: raise ValueError('Unsafe recovery destination')
++    if Path(ownership_name) in digests: raise ValueError('Reserved recovery ownership file')
+@@ -32,3 +53,2 @@
+-    destination=dst_root/source.name
+-    stage=dst_root/('.copying-'+source.name)
+-    if destination.is_symlink() or stage.is_symlink():raise ValueError('Unexpected recovery symlink')
++    owner={'kind':'terminal-ssd-drain','job':source.name,'source':str(source),
++           'destination':str(destination),'files':{r.as_posix():h for r,h in digests.items()}}
+@@ -37,5 +57,24 @@
+-            # Never overwrite unknown/incomplete data; verified stage can resume.
+-            mover._verify_destination(stage,digests)
+-        else:
+-            shutil.copytree(source,stage,symlinks=False)
+-            mover._verify_destination(stage,digests)
++            claim=stage/ownership_name
++            if claim.exists():
++                if claim.is_symlink() or json.loads(claim.read_text())!=owner:
++                    raise ValueError('Unowned interrupted quarantine stage retained')
++                mover._inventory(stage)  # fail closed on unexpected links
++                shutil.rmtree(stage)  # only our exact owned staging copy
++            else:
++                # Existing legacy stages may only be promoted if completely identical.
++                mover._verify_destination(stage,digests)
++        if not stage.exists():
++            stage.mkdir()
++            with (stage/ownership_name).open('x') as dst:
++                json.dump(owner,dst,sort_keys=True)
++                dst.flush()
++                os.fsync(dst.fileno())
++            for path,rel,size in mover._inventory(source):
++                target=stage/rel
++                target.parent.mkdir(parents=True,exist_ok=True)
++                with path.open('rb') as src,target.open('xb') as dst:
++                    shutil.copyfileobj(src,dst,4*1024*1024)
++                    dst.flush()
++                    os.fsync(dst.fileno())
++            mover._verify_destination(stage,digests,owner)
++        mover._sync_tree_directories(stage)
+@@ -46 +85,3 @@
+-    mover._verify_destination(destination,digests)
++        mover._fsync_directory(dst_root)
++    marker_copy=destination/ownership_name
++    mover._verify_destination(destination,digests,owner if marker_copy.exists() else None)
+@@ -50,0 +92,2 @@
++    if marker_copy.exists():
++        marker_copy.unlink()

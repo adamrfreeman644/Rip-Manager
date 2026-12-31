@@ -11,6 +11,11 @@ import mover
 import media_intake
 
 def preserve_interrupted(node_id, intent):
+    with mover.transfer_lock:
+        return _preserve_interrupted(node_id,intent)
+
+
+def _preserve_interrupted(node_id, intent):
     """Copy an exact, inactive node job to HDD review and verify before cleanup.
 
     The caller must obtain the intent from the live node (not cached drive data).
@@ -25,6 +30,8 @@ def preserve_interrupted(node_id, intent):
     source, _ = mover._resolve_paths({"node_id":node_id,"output_dir":intent["output"],
                                        "media_type":intent["request"]["media_type"],"drive":"RECOVERY"})
     mount = Path(db.get_setting_json("mover_node_mounts",{})[node_id]).resolve()
+    if not source.relative_to(mount).parts or source.relative_to(mount).parts[0] not in {"TV","Movies"}:
+        raise ValueError("Interrupted recovery may only claim normal optical output folders")
     # The server may not be mounted yet. No missing-share fallback.
     if not mount.is_dir():
         raise OSError("Rip intake mount unavailable")
