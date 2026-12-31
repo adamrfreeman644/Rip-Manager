@@ -130,3 +130,21 @@ def test_stale_share_does_not_break_job_size_reporting(tmp_path):
     class StalePath:
         def exists(self): raise OSError(errno.ESTALE,"stale mount")
     assert node.directory_size(StalePath()) == 0
+
+
+def test_no_destructive_rollback_after_stale_mount_recovers(tmp_path,monkeypatch):
+    node=load_node()
+    req=node.RipRequest(title="Test",media_type="movie")
+    target=tmp_path/"source"
+    target.mkdir()
+    (target/"partial.mkv").write_bytes(b"valuable")
+    job=node.Job("A",target,[],req)
+    job.recovery_storage_failed=True
+    monkeypatch.setattr(node,"check_storage",lambda:None)
+    monkeypatch.setattr(node,"prepare_replacement",lambda j:(_ for _ in ()).throw(OSError(errno.ESTALE,"mount recovered after failure")))
+    monkeypatch.setattr(node,"write_source_manifest",lambda j:None)
+    monkeypatch.setattr(node,"play_sound",lambda *a:None)
+    monkeypatch.setattr(node,"roll_back_replacement",lambda j:pytest.fail("rollback must not discard the interrupted copy"))
+    node.run_rip(job)
+    assert job.state=="failed"
+    assert (target/"partial.mkv").read_bytes()==b"valuable"

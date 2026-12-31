@@ -1688,10 +1688,11 @@ def run_rip(job: Job) -> None:
             except (OSError, ValueError, subprocess.SubprocessError):
                 job.recovery_storage_failed = True
             else:
-                roll_back_replacement(job)
+                if not getattr(job,"recovery_storage_failed",False):
+                    roll_back_replacement(job)
 
     except Exception as exc:
-        job.state = "failed"
+        job.state = "cancelled" if job.state in {"cancelled","cancelling"} else "failed"
         job.finished_at = time.time()
         job.current_operation = "Backend/rip error"
         job.last_message = str(exc)
@@ -1705,7 +1706,8 @@ def run_rip(job: Job) -> None:
         except (OSError, ValueError, subprocess.SubprocessError):
             job.recovery_storage_failed = True
         else:
-            roll_back_replacement(job)
+            if not getattr(job,"recovery_storage_failed",False):
+                roll_back_replacement(job)
         play_sound(FAIL_SOUND)
 
     finally:

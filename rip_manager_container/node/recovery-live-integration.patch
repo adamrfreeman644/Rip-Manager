@@ -159,7 +159,7 @@
              raise RuntimeError(job.ssd_emergency)
          job.finished_at = time.time()
          job.last_activity_at = job.finished_at
-@@ -1622,7 +1721,12 @@
+@@ -1622,10 +1721,16 @@
              play_sound(FAIL_SOUND)
  
          if job.state in {"failed", "verification_failed", "cancelled"}:
@@ -169,11 +169,16 @@
 +            except (OSError, ValueError, subprocess.SubprocessError):
 +                job.recovery_storage_failed = True
 +            else:
-+                roll_back_replacement(job)
++                if not getattr(job,"recovery_storage_failed",False):
++                    roll_back_replacement(job)
  
      except Exception as exc:
-         job.state = "failed"
-@@ -1633,11 +1737,25 @@
+-        job.state = "failed"
++        job.state = "cancelled" if job.state in {"cancelled","cancelling"} else "failed"
+         job.finished_at = time.time()
+         job.current_operation = "Backend/rip error"
+         job.last_message = str(exc)
+@@ -1633,11 +1738,26 @@
              write_source_manifest(job)
          except OSError:
              pass
@@ -184,7 +189,8 @@
 +        except (OSError, ValueError, subprocess.SubprocessError):
 +            job.recovery_storage_failed = True
 +        else:
-+            roll_back_replacement(job)
++            if not getattr(job,"recovery_storage_failed",False):
++                roll_back_replacement(job)
          play_sound(FAIL_SOUND)
  
      finally:
@@ -201,7 +207,7 @@
              try:
                  quarantined = ssd_partial_quarantine.quarantine(job)
                  if quarantined:
-@@ -1657,9 +1775,11 @@
+@@ -1657,9 +1777,11 @@
          with lock:
              if drive_active_job.get(drive) == job.id:
                  drive_active_job.pop(drive, None)
@@ -214,7 +220,7 @@
          prune_jobs()
  
  
-@@ -2115,6 +2235,10 @@
+@@ -2115,6 +2237,10 @@
      authorization: Optional[str] = Header(default=None),
  ):
      require_token(authorization)
@@ -225,7 +231,7 @@
  
      name = drive_name.upper()
      device = get_device(name)
-@@ -2148,8 +2272,9 @@
+@@ -2148,8 +2274,9 @@
          )
  
      try:
@@ -236,7 +242,7 @@
          raise HTTPException(status_code=503, detail=f"Could not create output folders: {exc}") from exc
      output_dir = RIP_ROOT / build_output_name(req)
      output_key = str(output_dir.resolve(strict=False))
-@@ -2181,6 +2306,13 @@
+@@ -2181,6 +2308,13 @@
          engine = "makemkv"
  
      job = Job(name, output_dir, command, req, engine=engine, temp_paths=temp_paths)
@@ -250,7 +256,7 @@
      job.ssd_pending = RIP_ROOT == ssd_guard.ROOT
      job.ssd_cancel = threading.Event()
  
-@@ -2198,6 +2330,36 @@
+@@ -2198,6 +2332,36 @@
                  status_code=409,
                  detail="Another drive is already ripping to this destination",
              )
@@ -287,7 +293,7 @@
          jobs[job.id] = job
          drive_active_job[name] = job.id
          active_output_dirs[output_key] = job.id
-@@ -2218,6 +2380,97 @@
+@@ -2218,6 +2382,97 @@
      }
  
  
