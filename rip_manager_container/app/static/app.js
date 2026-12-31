@@ -67,6 +67,9 @@ const $ = (selector) => document.querySelector(selector);
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+// Display alias only; raw drive names remain authoritative for API paths, keys and jobs.
+const driveLabel = (name) => /^(EXTERNAL|EX)$/i.test(String(name ?? "")) ? "Ex" : String(name ?? "");
+
 const isActive = (job) => ACTIVE_STATES.includes(job?.state);
 const percent = (value) => (value == null ? "—" : `${Math.round(value)}%`);
 
@@ -288,6 +291,12 @@ function tileState(drive, job) {
   if (!drive.node_online) return ["error", "Offline"];
   if (isActive(job)) return ["ripping", STATE_LABELS[job.state] || "Ripping"];
   if (!driveUseAllowed(drive)) return ["do-not-use", "Do not use"];
+  if (drive.queue_pending && !drive.pending_intake) {
+    if (drive.queue_pending.state === "reserved") return discIsReady(drive)
+      ? ["disc-detected", "Confirm queued disc"] : ["waiting", "Insert next disc"];
+    if (["attention","failed"].includes(drive.queue_pending.state)) return ["error","Check queued disc"];
+    if (drive.queue_pending.state === "starting") return ["waiting","Starting queued disc"];
+  }
   if (drive.pending_intake) {
     if (discIsReady(drive)) return ["disc-detected", "Disc ready — start rip"];
     return drive.pending_intake.exhausted
@@ -321,6 +330,7 @@ function titleWithYear(item) {
 function tileTitle(drive, job) {
   if (!driveUseAllowed(drive) && !isActive(job)) return "Drive disabled";
   if (drive.pending_intake) return titleWithYear(drive.pending_intake);
+  if (drive.queue_pending && !isActive(job)) return titleWithYear(drive.queue_pending.media);
   const storedTitle=titleWithYear(job) || titleWithYear(job?.raw);
   if (storedTitle) return storedTitle;
   if (job?.raw?.output_dir) return job.raw.output_dir.split("/").pop();
@@ -345,6 +355,7 @@ function tileSubtitle(drive, job) {
   if (drive.pending_intake) {
     return describeMedia(drive.pending_intake) || "Insert the disc to begin";
   }
+  if (drive.queue_pending && !isActive(job)) return [describeMedia(drive.queue_pending.media),drive.queue_pending.episodes ? "Episodes "+drive.queue_pending.episodes : ""].filter(Boolean).join(" · ");
   if (job) {
     return describeMedia(job)
       || plainMessage(job.last_message || job.current_operation)
@@ -366,13 +377,13 @@ function progressOf(job) {
 function tileMarkup(drive, index) {
   const job = tileJobFor(drive);
   const [className, label] = tileState(drive, job);
-  const showBar = isActive(job) || job?.state === "complete";
+  const showBar = isActive(job) || (job?.state === "complete" && !drive.queue_pending);
   const value = progressOf(job);
 
   const footer = showBar ? ripProgressMarkup(job, true) : "";
 
   return `<button class="drive ${className}${showBar ? " has-rip-progress" : ""}" data-index="${index}">
-    <div class="drive-id">${esc(drive.name)}</div>
+    <div class="drive-id">${esc(driveLabel(drive.name))}</div>
     <div class="drive-state-rail"><div class="drive-state">${esc(label)}</div></div>
     <div class="drive-main">
       <div class="drive-title">${esc(tileTitle(drive, job))}</div>
@@ -407,7 +418,7 @@ function configuredDashboardCells() {
 function missingDriveTile(key,index) {
   const bare=String(key||"").split(":").pop()||"Drive";
   return `<div class="drive missing-layout-drive" data-layout-index="${index}">
-    <div class="drive-id">${esc(bare)}</div>
+    <div class="drive-id">${esc(driveLabel(bare))}</div>
     <div class="drive-state-rail"><div class="drive-state">MISSING</div></div>
     <div class="drive-main"><div class="drive-title">Drive unavailable</div><div class="drive-sub">This configured drive is not currently reported by its Rip Node.</div></div>
     <div class="drive-footer"></div></div>`;
@@ -558,7 +569,7 @@ function openIntake(drive) {
   State.intake = { nodeId: drive.node_id, drive: drive.name, barcode: "" };
   $("#nodeId").value = drive.node_id;
   $("#driveName").value = drive.name;
-  $("#intakeHeading").textContent = `${drive.name} · ${drive.node_name || drive.node_id}`;
+  $("#intakeHeading").textContent = `${driveLabel(drive.name)} · ${drive.node_name || drive.node_id}`;
 
   const pending = drive.pending_intake;
   const previous = pending || jobFor(drive);
@@ -858,7 +869,7 @@ async function runAction(nodeId, drive, action, options = {}) {
       method: options.method || "POST",
       body: options.body ? JSON.stringify(options.body) : undefined,
     });
-    toast(result?.message || options.success || `${drive} ${action}`);
+    toast(result?.message || options.success || `${driveLabel(drive)} ${action}`);
     closeModal("genericModal");
     if (options.closeIntake) closeModal("intakeModal");
     await refresh();
@@ -870,32 +881,32 @@ async function runAction(nodeId, drive, action, options = {}) {
 }
 
 async function ejectDrive(nodeId, drive) {
-  if (State.settings?.confirm_eject && !await window.confirmAction(`Eject ${drive}?`)) return;
-  await runAction(nodeId, drive, "eject", { success: `${drive} ejected`, closeIntake: true });
+  if (State.settings?.confirm_eject && !await window.confirmAction(`Eject ${driveLabel(drive)}?`)) return;
+  await runAction(nodeId, drive, "eject", { success: `${driveLabel(drive)} ejected`, closeIntake: true });
 }
 
 async function closeTray(nodeId, drive) {
-  await runAction(nodeId, drive, "close", { success: `${drive} tray closing` });
+  await runAction(nodeId, drive, "close", { success: `${driveLabel(drive)} tray closing` });
 }
 
 async function cancelRip(nodeId, drive) {
-  if (!await window.confirmAction(`Cancel the rip in ${drive}?`)) return;
-  await runAction(nodeId, drive, "cancel", { success: `${drive} cancelling` });
+  if (!await window.confirmAction(`Cancel the rip in ${driveLabel(drive)}?`)) return;
+  await runAction(nodeId, drive, "cancel", { success: `${driveLabel(drive)} cancelling` });
 }
 
 async function retryRip(nodeId, drive) {
-  await runAction(nodeId, drive, "retry", { success: `${drive} retrying` });
+  await runAction(nodeId, drive, "retry", { success: `${driveLabel(drive)} retrying` });
 }
 
 async function stopWaiting(nodeId, drive) {
   await runAction(nodeId, drive, "intake", {
-    method: "DELETE", success: `${drive} is no longer waiting`, closeIntake: true,
+    method: "DELETE", success: `${driveLabel(drive)} is no longer waiting`, closeIntake: true,
   });
 }
 
 async function clearDrive(nodeId, drive) {
-  if (!await window.confirmAction(`Clear the failed rip from ${drive}?`)) return;
-  await runAction(nodeId, drive, "clear", { success: `${drive} cleared` });
+  if (!await window.confirmAction(`Clear the failed rip from ${driveLabel(drive)}?`)) return;
+  await runAction(nodeId, drive, "clear", { success: `${driveLabel(drive)} cleared` });
 }
 
 async function submitIntake(event) {
@@ -914,7 +925,7 @@ async function submitIntake(event) {
       method: "POST", body: JSON.stringify(body),
     });
     closeModal("intakeModal");
-    toast(result.message || `${drive} queued`);
+    toast(result.message || `${driveLabel(drive)} queued`);
     await refresh();
   } catch (error) {
     toast(error.message);
@@ -925,11 +936,37 @@ async function submitIntake(event) {
  * Drive details popup
  * ------------------------------------------------------------------ */
 
+function openQueueDrive(drive) {
+  const entry=drive.queue_pending;
+  const ready=entry.state==="reserved" && discIsReady(drive) && drive.node_online;
+  openModal(`Drive ${driveLabel(drive.name)} · Disc Queue`,
+    `<div class="drive-detail-grid">${detailRow("Next disc",entry.label)}
+      ${detailRow("Detected label",drive.media?.label || "No disc detected")}
+      ${entry.expected_label ? detailRow("Expected label",entry.expected_label) : ""}
+      ${entry.error ? detailRow("Attention",entry.error) : ""}</div>
+      <div class="note">${entry.state==="reserved" ? "Insert the disc shown above and close the tray. Confirm only when it is the correct disc." : "Open Disc Queue to review this assignment."}</div>
+      <div class="drive-popup-actions">
+        ${entry.state==="reserved" ? '<button type="button" id="queueStart" class="drive-popup-btn primary-action popup-primary">Confirm correct disc &amp; start</button>' : ""}
+        <a href="/disc-queue" class="drive-popup-btn dismiss-action">Open Disc Queue</a>
+        <button type="button" class="drive-popup-btn dismiss-action" id="queueClose">Close</button>
+      </div>`);
+  $("#queueClose").onclick=()=>closeModal("genericModal");
+  const start=$("#queueStart");
+  if(start)start.onclick=async()=>{
+    start.disabled=true;
+    try {
+      await api(`/disc-queue/api/${entry.id}/confirm`, {method:"POST",body:JSON.stringify({node_id:drive.node_id,drive:drive.name,confirmed:true})});
+      closeModal("genericModal");toast("Queued disc started");await refresh();
+    } catch(error){toast(error.message);start.disabled=false;}
+  };
+}
+
 function openDrive(drive) {
   if (!drive) return;
   State.openDriveKey = { nodeId: drive.node_id, name: drive.name };
   const job = tileJobFor(drive);
   const [className, label] = tileState(drive, job);
+  if(drive.queue_pending && !drive.pending_intake && !isActive(job)) { openQueueDrive(drive); return; }
 
   // An idle drive goes straight to intake; that is the common case.
   if (driveUseAllowed(drive) && ["empty", "disc-detected", "tray-open"].includes(className) && !drive.pending_intake) {
@@ -994,7 +1031,7 @@ function openDrive(drive) {
     ? `<div class="drive-rip-progress">${ripProgressMarkup(job, false)}</div>`
     : "";
 
-  openModal(`${drive.name} · ${label}`,
+  openModal(`${driveLabel(drive.name)} · ${label}`,
     `${progressPanel}<div class="drive-detail-grid">${details}</div>
      <div class="drive-popup-actions">${primary}<div class="popup-secondary-actions">${secondary}</div></div>`);
 
@@ -1069,7 +1106,7 @@ function opticalDriveRows(drives) {
     const detail = drive.engine === "makemkv" ? "MakeMKV · DVD equivalent"
       : drive.engine ? "abcde · CD equivalent" : "Optical drive";
     return `<div class="drive-stat">
-      <strong>${esc(drive.name)}</strong><span>${esc(detail)}</span><b>${esc(value)}</b>
+      <strong>${esc(driveLabel(drive.name))}</strong><span>${esc(detail)}</span><b>${esc(value)}</b>
     </div>`;
   }).join("");
   return `<div class="stats-subtitle">Optical drive read speeds</div><div class="drive-list">${rows}</div>`;
@@ -1366,7 +1403,7 @@ function drivePreference(id) {
 
 function availableLayoutDrives() {
   return State.drives.map(drive=>({
-    key:dashboardDriveKey(drive), name:drive.name+(State.draft?.drive_preferences?.[dashboardDriveKey(drive)]?.visible===false?" (hidden)":""),
+    key:dashboardDriveKey(drive), name:driveLabel(drive.name)+(State.draft?.drive_preferences?.[dashboardDriveKey(drive)]?.visible===false?" (hidden)":""),
     node:drive.node_name||drive.node_id, exists:drive.exists!==false
   }));
 }
@@ -1727,7 +1764,7 @@ async function loadDriveMapping(nodeId=null) {
         return blank + available.map(d => {
           const owner=ownerByDevice.get(d.device);
           const selected=d.device===currentDevice ? " selected" : "";
-          const suffix=owner && owner!==currentName ? ` · assigned to ${owner}` : owner===currentName ? " · current" : "";
+          const suffix=owner && owner!==currentName ? ` · assigned to ${driveLabel(owner)}` : owner===currentName ? " · current" : "";
           return `<option value="${esc(d.device)}"${selected}>${esc(physicalDriveLabel(d))}${esc(suffix)}</option>`;
         }).join("");
       };
@@ -1737,7 +1774,7 @@ async function loadDriveMapping(nodeId=null) {
         const capability = drivePreference(driveId);
         return `<div class="drive-map-card ${m.exists ? "" : "missing"}">
         <div class="drive-map-head">
-          <div><strong>${esc(m.name)}</strong><small>${m.exists ? esc([m.vendor,m.model].filter(Boolean).join(" ") || m.device) : "Mapped drive is missing"}</small></div>
+          <div><strong>${esc(driveLabel(m.name))}</strong><small>${m.exists ? esc([m.vendor,m.model].filter(Boolean).join(" ") || m.device) : "Mapped drive is missing"}</small></div>
           <span class="drive-map-state ${m.exists ? "ok" : "bad"}">${m.exists ? "CONNECTED" : "MISSING"}</span>
         </div>
         <div class="drive-map-detail"><span>Current device</span><code>${esc(m.device || m.configured_device || "—")}</code></div>
@@ -1803,7 +1840,7 @@ async function loadDriveMapping(nodeId=null) {
       await api(`/nodes/${encodeURIComponent(nodeId)}/drive-mapping/${encodeURIComponent(name)}`, {
         method:"PUT", body:JSON.stringify({device:select.value,swap:true})
       });
-      toast(`${name} mapping updated`);
+      toast(`${driveLabel(name)} mapping updated`);
       await loadDriveMapping(nodeId);
       await refresh(true);
     } catch (error) { toast(error.message); btn.disabled=false; }
@@ -1811,10 +1848,10 @@ async function loadDriveMapping(nodeId=null) {
 
   box.querySelectorAll("[data-map-remove]").forEach(btn => btn.onclick = async () => {
     const [nodeId,name] = btn.dataset.mapRemove.split(":");
-    if (!await window.confirmAction(`Remove ${name} from this Rip Node? This does not eject or delete the physical drive.`)) return;
+    if (!await window.confirmAction(`Remove ${driveLabel(name)} from this Rip Node? This does not eject or delete the physical drive.`)) return;
     try {
       await api(`/nodes/${encodeURIComponent(nodeId)}/drive-mapping/${encodeURIComponent(name)}`, {method:"DELETE"});
-      toast(`${name} removed`);
+      toast(`${driveLabel(name)} removed`);
       await loadDriveMapping(nodeId);
       await refresh(true);
     } catch (error) { toast(error.message); }
@@ -1830,7 +1867,7 @@ async function loadDriveMapping(nodeId=null) {
       await api(`/nodes/${encodeURIComponent(nodeId)}/drive-mapping/${encodeURIComponent(name)}`, {
         method:"PUT",body:JSON.stringify({device,swap:true})
       });
-      toast(`${name} added`);
+      toast(`${driveLabel(name)} added`);
       await loadDriveMapping(nodeId);
       await refresh(true);
     } catch (error) { toast(error.message); }
@@ -2505,7 +2542,7 @@ function playTone(type) {
     gain.gain.value = (Number(State.settings.volume ?? 75) / 100) * 0.16;
     gain.connect(context.destination);
 
-    const sequence = ["complete", "auto_started"].includes(type)
+    const sequence = ["complete", "auto_started", "queue_swap"].includes(type)
       ? [[900, 0.08], [1350, 0.12]]
       : [[180, 0.15], [140, 0.3]];
 
@@ -2529,14 +2566,14 @@ async function drainEvents() {
       localStorage.eventCursor = State.eventCursor;
       playTone(event.event_type);
       const label = STATE_LABELS[event.event_type] || event.event_type.replaceAll("_", " ");
-      toast(`${event.drive || ""} ${label}`.trim());
+      toast(event.event_type==="queue_swap" && event.payload?.message ? event.payload.message : `${driveLabel(event.drive)} ${label}`.trim());
     }
   } catch { /* the next refresh will retry */ }
 }
 
 function anythingBusy() {
   return State.drives.some((drive) =>
-    isActive(jobFor(drive)) || Boolean(drive.pending_intake));
+    isActive(jobFor(drive)) || Boolean(drive.pending_intake) || Boolean(drive.queue_pending));
 }
 
 /** Follow the same cadence the server polls its nodes with. */
