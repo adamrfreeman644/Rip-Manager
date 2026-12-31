@@ -1329,3 +1329,16 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .drive-state{font-size:clamp(6px,8cqh,11px)}
 
 #inventoryActions[hidden]{display:none!important}#inventoryActions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}#inventoryEntryModal input:disabled,#inventoryEntryModal select:disabled,#inventoryEntryModal textarea:disabled{opacity:1;cursor:default}#inventoryEntryModal #entryMatches .library-title-row{width:100%;margin:6px 0;text-align:left}
+
+/* Android standalone viewport can be taller than the visible screen. */
+@media (max-width:700px) and (orientation:portrait), (pointer:coarse) and (orientation:portrait) {
+  .app:has(>#driveGrid:not(.hidden)) {
+    height:min(100dvh,100svh,var(--rip-visible-height,100dvh));
+    max-height:min(100dvh,100svh,var(--rip-visible-height,100dvh));
+    padding-bottom:max(12px,calc(env(safe-area-inset-bottom,0px) + 6px));
+  }
+}
+.rip-flow{margin:10px 0}
+.rip-flow-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:8px}
+.rip-flow-grid .kpi{min-width:0}
+.rip-flow-grid small,.rip-flow-note{display:block;color:var(--muted);font-size:.72rem;line-height:1.3;margin-top:5px}
