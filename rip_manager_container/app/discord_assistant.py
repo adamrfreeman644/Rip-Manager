@@ -2,6 +2,7 @@
 from __future__ import annotations
 import asyncio, time, re
 import db, rip_assistant
+import disc_queue
 
 _task=None; _client=None; _state='disabled'; _config_key=None
 _seen=set()
@@ -52,6 +53,9 @@ def _snapshot():
     for row in db.query("SELECT q.id,q.state,q.error,q.ai_state,j.title FROM transfer_queue q JOIN jobs_history j USING(manager_job_id) WHERE j.node_id=? ORDER BY q.id DESC LIMIT 80",(n['id'],)):
         state=('review' if 'verified' in (row['error'] or '').casefold() and 'review' in (row['error'] or '').casefold() else 'attention') if row['state']=='complete' and row['error'] else row['state']
         out['transfer:'+str(row['id'])]=(state,f"{row['title']}: verified in review; identification pending" if state=='review' else f"{row['title']}: transfer {state}")
+    for (node_id,drive),row in disc_queue.reservations().items():
+        if node_id==n["id"] and row["state"]=="reserved":
+            out[f"queue:{row['id']}:{drive}"]=("queue_swap",f"Drive {disc_queue.alias(drive)} ready: insert {row['label']}, then confirm on Rip Manager.")
     return out
 
 
@@ -72,7 +76,7 @@ async def _run(cfg,token):
                 channel=client.get_channel(int(live['channel']))
                 if _private(channel,live):
                     for key,(state,message) in current.items():
-                        if state in {'complete','failed','review','attention'} and (key not in seen or seen[key][0]!=state):
+                        if state in {'complete','failed','review','attention','queue_swap'} and (key not in seen or seen[key][0]!=state):
                             await channel.send(message[:1800],allowed_mentions=discord.AllowedMentions.none())
             seen=current
     @client.event
