@@ -14,6 +14,10 @@ The root [`VERSION`](VERSION), runtime configuration and [`release.json`](releas
 
 See [LOCAL_AI.md](LOCAL_AI.md) for the current AI workflow and the [releases](https://github.com/adamrfreeman644/Rip-Manager/releases) for per-version details.
 
+## Development snapshot — 31 December 2026
+
+The [reliability development branch](https://github.com/adamrfreeman644/Rip-Manager/tree/reliability-20261231) records tested optional Home Assistant notifications and safer local AI/TV edition matching, plus regression tests and [deployment notes](https://github.com/adamrfreeman644/Rip-Manager/blob/reliability-20261231/RELIABILITY.md). The published release is still 0.25.37; site-specific SSD staging/recovery is deployed locally but not included in the released installer. Do not treat the development branch as a tagged release until the next physical-disc and full release CI checks pass.
+
 ## Physical media archive and automatic mover
 
 Open **Media** in the Manager header or **Physical media** in the mobile menu.
