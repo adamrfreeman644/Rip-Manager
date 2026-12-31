@@ -19,6 +19,7 @@ from typing import List, Optional
 from config import ACTIVE_JOB_STATES, DEFAULT_ACTIVE_POLL, DEFAULT_IDLE_POLL
 import db
 import disc_intake
+import disc_queue
 import jobs as job_history
 import nodes as node_client
 import mover
@@ -217,6 +218,8 @@ async def poll_node(node_id: str) -> None:
 
     if isinstance(drives_result, list):
         await _start_pending(node, drives_result)
+    if isinstance(drives_result, list) and isinstance(jobs_result, list):
+        await asyncio.to_thread(disc_queue.reconcile,node_id,drives_result,jobs_result)
     previous = _recovery_tasks.get(node_id)
     if isinstance(drives_result,list) and isinstance(jobs_result,list) and (not previous or previous.done()) and now-_recovery_last.get(node_id,0)>=60:
         _recovery_last[node_id]=now
