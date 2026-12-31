@@ -28,6 +28,7 @@ import mover
 import downloads
 import local_ai
 import discord_assistant
+import ha_rip_notifier
 import inventory_reconcile
 import inventory_years
 import simulator_node
@@ -52,6 +53,7 @@ async def lifespan(_: FastAPI):
     downloads.start()
     local_ai.start()
     discord_assistant.start()
+    ha_notification_task = asyncio.create_task(ha_rip_notifier.run())
     inventory_check=asyncio.create_task(inventory_reconcile.periodic())
     year_check=asyncio.create_task(inventory_years.periodic())
     log.info("Rip Manager %s ready", VERSION)
@@ -64,6 +66,8 @@ async def lifespan(_: FastAPI):
     except asyncio.CancelledError:pass
     await poller.stop()
     downloads.stop()
+    ha_notification_task.cancel()
+    await asyncio.gather(ha_notification_task, return_exceptions=True)
     await discord_assistant.stop()
     local_ai.stop()
     await mover.stop()
