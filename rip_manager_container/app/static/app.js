@@ -67,6 +67,9 @@ const $ = (selector) => document.querySelector(selector);
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+// Display alias only; raw drive names remain authoritative for API paths, keys and jobs.
+const driveLabel = (name) => /^(EXTERNAL|EX)$/i.test(String(name ?? "")) ? "Ex" : String(name ?? "");
+
 const isActive = (job) => ACTIVE_STATES.includes(job?.state);
 const percent = (value) => (value == null ? "—" : `${Math.round(value)}%`);
 
@@ -372,7 +375,7 @@ function tileMarkup(drive, index) {
   const footer = showBar ? ripProgressMarkup(job, true) : "";
 
   return `<button class="drive ${className}${showBar ? " has-rip-progress" : ""}" data-index="${index}">
-    <div class="drive-id">${esc(drive.name)}</div>
+    <div class="drive-id">${esc(driveLabel(drive.name))}</div>
     <div class="drive-state-rail"><div class="drive-state">${esc(label)}</div></div>
     <div class="drive-main">
       <div class="drive-title">${esc(tileTitle(drive, job))}</div>
@@ -407,7 +410,7 @@ function configuredDashboardCells() {
 function missingDriveTile(key,index) {
   const bare=String(key||"").split(":").pop()||"Drive";
   return `<div class="drive missing-layout-drive" data-layout-index="${index}">
-    <div class="drive-id">${esc(bare)}</div>
+    <div class="drive-id">${esc(driveLabel(bare))}</div>
     <div class="drive-state-rail"><div class="drive-state">MISSING</div></div>
     <div class="drive-main"><div class="drive-title">Drive unavailable</div><div class="drive-sub">This configured drive is not currently reported by its Rip Node.</div></div>
     <div class="drive-footer"></div></div>`;
@@ -558,7 +561,7 @@ function openIntake(drive) {
   State.intake = { nodeId: drive.node_id, drive: drive.name, barcode: "" };
   $("#nodeId").value = drive.node_id;
   $("#driveName").value = drive.name;
-  $("#intakeHeading").textContent = `${drive.name} · ${drive.node_name || drive.node_id}`;
+  $("#intakeHeading").textContent = `${driveLabel(drive.name)} · ${drive.node_name || drive.node_id}`;
 
   const pending = drive.pending_intake;
   const previous = pending || jobFor(drive);
@@ -858,7 +861,7 @@ async function runAction(nodeId, drive, action, options = {}) {
       method: options.method || "POST",
       body: options.body ? JSON.stringify(options.body) : undefined,
     });
-    toast(result?.message || options.success || `${drive} ${action}`);
+    toast(result?.message || options.success || `${driveLabel(drive)} ${action}`);
     closeModal("genericModal");
     if (options.closeIntake) closeModal("intakeModal");
     await refresh();
@@ -870,32 +873,32 @@ async function runAction(nodeId, drive, action, options = {}) {
 }
 
 async function ejectDrive(nodeId, drive) {
-  if (State.settings?.confirm_eject && !await window.confirmAction(`Eject ${drive}?`)) return;
-  await runAction(nodeId, drive, "eject", { success: `${drive} ejected`, closeIntake: true });
+  if (State.settings?.confirm_eject && !await window.confirmAction(`Eject ${driveLabel(drive)}?`)) return;
+  await runAction(nodeId, drive, "eject", { success: `${driveLabel(drive)} ejected`, closeIntake: true });
 }
 
 async function closeTray(nodeId, drive) {
-  await runAction(nodeId, drive, "close", { success: `${drive} tray closing` });
+  await runAction(nodeId, drive, "close", { success: `${driveLabel(drive)} tray closing` });
 }
 
 async function cancelRip(nodeId, drive) {
-  if (!await window.confirmAction(`Cancel the rip in ${drive}?`)) return;
-  await runAction(nodeId, drive, "cancel", { success: `${drive} cancelling` });
+  if (!await window.confirmAction(`Cancel the rip in ${driveLabel(drive)}?`)) return;
+  await runAction(nodeId, drive, "cancel", { success: `${driveLabel(drive)} cancelling` });
 }
 
 async function retryRip(nodeId, drive) {
-  await runAction(nodeId, drive, "retry", { success: `${drive} retrying` });
+  await runAction(nodeId, drive, "retry", { success: `${driveLabel(drive)} retrying` });
 }
 
 async function stopWaiting(nodeId, drive) {
   await runAction(nodeId, drive, "intake", {
-    method: "DELETE", success: `${drive} is no longer waiting`, closeIntake: true,
+    method: "DELETE", success: `${driveLabel(drive)} is no longer waiting`, closeIntake: true,
   });
 }
 
 async function clearDrive(nodeId, drive) {
-  if (!await window.confirmAction(`Clear the failed rip from ${drive}?`)) return;
-  await runAction(nodeId, drive, "clear", { success: `${drive} cleared` });
+  if (!await window.confirmAction(`Clear the failed rip from ${driveLabel(drive)}?`)) return;
+  await runAction(nodeId, drive, "clear", { success: `${driveLabel(drive)} cleared` });
 }
 
 async function submitIntake(event) {
@@ -914,7 +917,7 @@ async function submitIntake(event) {
       method: "POST", body: JSON.stringify(body),
     });
     closeModal("intakeModal");
-    toast(result.message || `${drive} queued`);
+    toast(result.message || `${driveLabel(drive)} queued`);
     await refresh();
   } catch (error) {
     toast(error.message);
@@ -994,7 +997,7 @@ function openDrive(drive) {
     ? `<div class="drive-rip-progress">${ripProgressMarkup(job, false)}</div>`
     : "";
 
-  openModal(`${drive.name} · ${label}`,
+  openModal(`${driveLabel(drive.name)} · ${label}`,
     `${progressPanel}<div class="drive-detail-grid">${details}</div>
      <div class="drive-popup-actions">${primary}<div class="popup-secondary-actions">${secondary}</div></div>`);
 
@@ -1069,7 +1072,7 @@ function opticalDriveRows(drives) {
     const detail = drive.engine === "makemkv" ? "MakeMKV · DVD equivalent"
       : drive.engine ? "abcde · CD equivalent" : "Optical drive";
     return `<div class="drive-stat">
-      <strong>${esc(drive.name)}</strong><span>${esc(detail)}</span><b>${esc(value)}</b>
+      <strong>${esc(driveLabel(drive.name))}</strong><span>${esc(detail)}</span><b>${esc(value)}</b>
     </div>`;
   }).join("");
   return `<div class="stats-subtitle">Optical drive read speeds</div><div class="drive-list">${rows}</div>`;
@@ -1366,7 +1369,7 @@ function drivePreference(id) {
 
 function availableLayoutDrives() {
   return State.drives.map(drive=>({
-    key:dashboardDriveKey(drive), name:drive.name+(State.draft?.drive_preferences?.[dashboardDriveKey(drive)]?.visible===false?" (hidden)":""),
+    key:dashboardDriveKey(drive), name:driveLabel(drive.name)+(State.draft?.drive_preferences?.[dashboardDriveKey(drive)]?.visible===false?" (hidden)":""),
     node:drive.node_name||drive.node_id, exists:drive.exists!==false
   }));
 }
@@ -1727,7 +1730,7 @@ async function loadDriveMapping(nodeId=null) {
         return blank + available.map(d => {
           const owner=ownerByDevice.get(d.device);
           const selected=d.device===currentDevice ? " selected" : "";
-          const suffix=owner && owner!==currentName ? ` · assigned to ${owner}` : owner===currentName ? " · current" : "";
+          const suffix=owner && owner!==currentName ? ` · assigned to ${driveLabel(owner)}` : owner===currentName ? " · current" : "";
           return `<option value="${esc(d.device)}"${selected}>${esc(physicalDriveLabel(d))}${esc(suffix)}</option>`;
         }).join("");
       };
@@ -1737,7 +1740,7 @@ async function loadDriveMapping(nodeId=null) {
         const capability = drivePreference(driveId);
         return `<div class="drive-map-card ${m.exists ? "" : "missing"}">
         <div class="drive-map-head">
-          <div><strong>${esc(m.name)}</strong><small>${m.exists ? esc([m.vendor,m.model].filter(Boolean).join(" ") || m.device) : "Mapped drive is missing"}</small></div>
+          <div><strong>${esc(driveLabel(m.name))}</strong><small>${m.exists ? esc([m.vendor,m.model].filter(Boolean).join(" ") || m.device) : "Mapped drive is missing"}</small></div>
           <span class="drive-map-state ${m.exists ? "ok" : "bad"}">${m.exists ? "CONNECTED" : "MISSING"}</span>
         </div>
         <div class="drive-map-detail"><span>Current device</span><code>${esc(m.device || m.configured_device || "—")}</code></div>
@@ -1803,7 +1806,7 @@ async function loadDriveMapping(nodeId=null) {
       await api(`/nodes/${encodeURIComponent(nodeId)}/drive-mapping/${encodeURIComponent(name)}`, {
         method:"PUT", body:JSON.stringify({device:select.value,swap:true})
       });
-      toast(`${name} mapping updated`);
+      toast(`${driveLabel(name)} mapping updated`);
       await loadDriveMapping(nodeId);
       await refresh(true);
     } catch (error) { toast(error.message); btn.disabled=false; }
@@ -1811,10 +1814,10 @@ async function loadDriveMapping(nodeId=null) {
 
   box.querySelectorAll("[data-map-remove]").forEach(btn => btn.onclick = async () => {
     const [nodeId,name] = btn.dataset.mapRemove.split(":");
-    if (!await window.confirmAction(`Remove ${name} from this Rip Node? This does not eject or delete the physical drive.`)) return;
+    if (!await window.confirmAction(`Remove ${driveLabel(name)} from this Rip Node? This does not eject or delete the physical drive.`)) return;
     try {
       await api(`/nodes/${encodeURIComponent(nodeId)}/drive-mapping/${encodeURIComponent(name)}`, {method:"DELETE"});
-      toast(`${name} removed`);
+      toast(`${driveLabel(name)} removed`);
       await loadDriveMapping(nodeId);
       await refresh(true);
     } catch (error) { toast(error.message); }
@@ -1830,7 +1833,7 @@ async function loadDriveMapping(nodeId=null) {
       await api(`/nodes/${encodeURIComponent(nodeId)}/drive-mapping/${encodeURIComponent(name)}`, {
         method:"PUT",body:JSON.stringify({device,swap:true})
       });
-      toast(`${name} added`);
+      toast(`${driveLabel(name)} added`);
       await loadDriveMapping(nodeId);
       await refresh(true);
     } catch (error) { toast(error.message); }
@@ -2529,7 +2532,7 @@ async function drainEvents() {
       localStorage.eventCursor = State.eventCursor;
       playTone(event.event_type);
       const label = STATE_LABELS[event.event_type] || event.event_type.replaceAll("_", " ");
-      toast(`${event.drive || ""} ${label}`.trim());
+      toast(`${driveLabel(event.drive)} ${label}`.trim());
     }
   } catch { /* the next refresh will retry */ }
 }
