@@ -151,3 +151,150 @@ def test_interrupted_job_rebinds_exact_recovery(setup):
     q.reconcile('test',[drive(tray='disc')],[original,new])
     assert q.reservations()['test','A']['state']=='ripping'
     assert q.reservations()['test','A']['job_id']=='new'
+
+
+def failed_assignment(setup,monkeypatch,expected_label=""):
+    db,q=setup;q.toggle(True)
+    i=batch(q,disc(3,expected_label=expected_label))[0]
+    q.reconcile('test',[drive()],[])
+    assignment=q.reservations()['test','A']
+    now=time.time()
+    old={'id':'old-job','drive':'A','state':'failed','started_at':now-60,'finished_at':now-1,
+         'media':assignment['media'],'last_message':'Failed to open disc','return_code':11,
+         'output_dir':'/mnt/ripping/TV/Prison Break (2005)/Season 3/Disk 3'}
+    import jobs,nodes
+    with db.write() as c:
+        jobs.upsert_polled_job(c,'test',old)
+        c.execute("UPDATE disc_queue SET state='ripping',job_id='old-job' WHERE id=?",(i,))
+    q.reconcile('test',[drive(tray='disc')],[old])
+    assert 'Failed to open disc' in q.reservations()['test','A']['error']
+    assert 'Exit code 11' in q.reservations()['test','A']['error']
+    live=drive(tray='disc')
+    async def get(url,*args):return [old] if url.endswith('/jobs') else live
+    monkeypatch.setattr(nodes,'get_json',get)
+    return db,q,i,old,live
+
+
+def test_failed_queue_retry_requires_explicit_confirmation_and_retains_history(setup,monkeypatch):
+    db,q,i,old,live=failed_assignment(setup,monkeypatch)
+    import nodes
+    calls=[]
+    async def post(*args):
+        calls.append(args)
+        return {'job':{'id':'new-job','drive':'A','state':'starting','started_at':time.time()}}
+    monkeypatch.setattr(nodes,'post',post)
+    check=asyncio.run(q.retry_check(i))
+    assert check['label']==live['media']['label'] and check['job_id']=='old-job'
+    with pytest.raises(HTTPException):
+        asyncio.run(q.confirm(i,q.ConfirmDisc(node_id='test',drive='A',confirmed=True)))
+    req=q.ConfirmDisc(node_id='test',drive='A',confirmed=True,retry_failed=True,confirmed_label=check['label'])
+    assert asyncio.run(q.confirm(i,req))['job_id']=='new-job'
+    assert len(calls)==1 and calls[0][1]=='/drives/A/retry-queued'
+    assert calls[0][2]['job_id']=='old-job'
+    assert db.query_one("SELECT state FROM jobs_history WHERE manager_job_id='test:old-job'")['state']=='failed'
+    assert db.query_one("SELECT state FROM jobs_history WHERE manager_job_id='test:new-job'")['state']=='starting'
+    assert q.reservations()['test','A']['job_id']=='new-job'
+
+
+def test_failed_retry_rejects_mismatched_active_stale_or_uncertain(setup,monkeypatch):
+    db,q,i,old,live=failed_assignment(setup,monkeypatch,expected_label='PRISON_BREAK_S3_D1')
+    import nodes
+    async def no_post(*args):raise AssertionError('must not start')
+    monkeypatch.setattr(nodes,'post',no_post)
+    req=q.ConfirmDisc(node_id='test',drive='A',confirmed=True,retry_failed=True,confirmed_label='PRISON_BREAK_S3_D1')
+    cases=[
+        ({**live,'media':{'present':True,'label':'WRONG'}},[old]),
+        ({**live,'media':{**live['media'],'stale':True}},[old]),
+        ({**live,'active_job':{'id':'running'}},[old]),
+        (live,[{**old,'state':'interrupted'}]),
+        (live,[old,{'id':'different','drive':'A','state':'ripping','started_at':time.time()}]),
+        (live,[old,{**old,'id':'newer','started_at':time.time()}]),
+        (live,[{**old,'media':{**old['media'],'disc':4}}]),
+    ]
+    for drive_response,jobs_response in cases:
+        async def get(url,*args):return jobs_response if url.endswith('/jobs') else drive_response
+        monkeypatch.setattr(nodes,'get_json',get)
+        with pytest.raises(HTTPException):
+            asyncio.run(q.confirm(i,req))
+    assert q.reservations()['test','A']['state']=='failed'
+
+
+def test_failed_retry_two_phones_timeout_never_repeats_old_job(setup,monkeypatch):
+    db,q,i,old,live=failed_assignment(setup,monkeypatch)
+    import nodes
+    calls=[]
+    async def post(*args):
+        calls.append(args)
+        await asyncio.sleep(.01)
+        raise HTTPException(504,'Timeout')
+    monkeypatch.setattr(nodes,'post',post)
+    req=q.ConfirmDisc(node_id='test',drive='A',confirmed=True,retry_failed=True,confirmed_label=live['media']['label'])
+    async def run():return await asyncio.gather(q.confirm(i,req),q.confirm(i,req),return_exceptions=True)
+    outcomes=asyncio.run(run())
+    assert len(calls)==1 and all(isinstance(x,HTTPException) for x in outcomes)
+    row=q.reservations()['test','A']
+    assert row['state']=='attention' and row['job_id'] is None and row['previous_job_id']=='old-job'
+    # An old failed report must not be bound to the uncertain new attempt.
+    q.reconcile('test',[live],[old])
+    assert q.reservations()['test','A']['state']=='attention'
+    with pytest.raises(HTTPException):asyncio.run(q.confirm(i,req))
+
+
+def test_failed_retry_explicit_rejection_restores_old_assignment(setup,monkeypatch):
+    db,q,i,old,live=failed_assignment(setup,monkeypatch)
+    import nodes
+    async def reject(*args):raise HTTPException(409,'Previous output still exists; wait for archival')
+    monkeypatch.setattr(nodes,'post',reject)
+    req=q.ConfirmDisc(node_id='test',drive='A',confirmed=True,retry_failed=True,confirmed_label=live['media']['label'])
+    with pytest.raises(HTTPException,match='wait for archival'):asyncio.run(q.confirm(i,req))
+    row=q.reservations()['test','A']
+    assert row['state']=='failed' and row['job_id']=='old-job'
+    assert 'archival' in row['error']
+
+
+def test_known_terminal_history_survives_node_service_restart(setup,monkeypatch):
+    db,q,i,old,live=failed_assignment(setup,monkeypatch)
+    import nodes
+    async def get(url,*args):return [] if url.endswith('/jobs') else live
+    monkeypatch.setattr(nodes,'get_json',get)
+    calls=[]
+    async def post(*args):
+        calls.append(args)
+        return {'job':{'id':'new-after-reboot','drive':'A','state':'starting','started_at':time.time()}}
+    monkeypatch.setattr(nodes,'post',post)
+    check=asyncio.run(q.retry_check(i))
+    assert check['historical'] and check['job_id']=='old-job'
+    req=q.ConfirmDisc(node_id='test',drive='A',confirmed=True,retry_failed=True,confirmed_label=check['label'])
+    asyncio.run(q.confirm(i,req))
+    assert calls[0][2]['historical']['state']=='failed'
+    assert calls[0][2]['historical']['output_dir']==old['output_dir']
+    assert calls[0][2]['historical']['media']==old['media']
+    assert db.query_one("SELECT state FROM jobs_history WHERE manager_job_id='test:old-job'")['state']=='failed'
+
+
+def test_node_restart_history_refuses_interrupted_or_disagreeing_evidence(setup,monkeypatch):
+    db,q,i,old,live=failed_assignment(setup,monkeypatch)
+    import nodes
+    async def get(url,*args):return [] if url.endswith('/jobs') else live
+    async def no_post(*args):raise AssertionError('uncertain job must not start')
+    monkeypatch.setattr(nodes,'get_json',get);monkeypatch.setattr(nodes,'post',no_post)
+    req=q.ConfirmDisc(node_id='test',drive='A',confirmed=True,retry_failed=True,confirmed_label=live['media']['label'])
+    with db.write() as c:
+        c.execute("UPDATE jobs_history SET state='interrupted' WHERE manager_job_id='test:old-job'")
+    with pytest.raises(HTTPException):asyncio.run(q.confirm(i,req))
+    with db.write() as c:
+        c.execute("UPDATE jobs_history SET state='failed',output_dir='/wrong/output' WHERE manager_job_id='test:old-job'")
+    with pytest.raises(HTTPException):asyncio.run(q.confirm(i,req))
+    assert q.reservations()['test','A']['state']=='failed'
+
+
+def test_existing_queue_schema_migration_preserves_assignments(setup):
+    db,q=setup;q.toggle(True);i=batch(q,disc(3))[0];q.reconcile('test',[drive()],[])
+    # Synthetic pre-upgrade DB: remove only the newly introduced columns.
+    with db.write() as c:
+        c.execute("ALTER TABLE disc_queue DROP COLUMN confirmed_label")
+        c.execute("ALTER TABLE disc_queue DROP COLUMN previous_job_id")
+    db.init_db()
+    row=q.reservations()['test','A']
+    assert row['id']==i and row['state']=='reserved' and row['media']['disc']==3
+    assert row['confirmed_label']=='' and row['previous_job_id'] is None

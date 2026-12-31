@@ -291,12 +291,6 @@ function tileState(drive, job) {
   if (!drive.node_online) return ["error", "Offline"];
   if (isActive(job)) return ["ripping", STATE_LABELS[job.state] || "Ripping"];
   if (!driveUseAllowed(drive)) return ["do-not-use", "Do not use"];
-  if (drive.queue_pending && !drive.pending_intake) {
-    if (drive.queue_pending.state === "reserved") return discIsReady(drive)
-      ? ["disc-detected", "Confirm queued disc"] : ["waiting", "Insert next disc"];
-    if (["attention","failed"].includes(drive.queue_pending.state)) return ["error","Check queued disc"];
-    if (drive.queue_pending.state === "starting") return ["waiting","Starting queued disc"];
-  }
   if (drive.pending_intake) {
     if (discIsReady(drive)) return ["disc-detected", "Disc ready — start rip"];
     return drive.pending_intake.exhausted
@@ -330,7 +324,6 @@ function titleWithYear(item) {
 function tileTitle(drive, job) {
   if (!driveUseAllowed(drive) && !isActive(job)) return "Drive disabled";
   if (drive.pending_intake) return titleWithYear(drive.pending_intake);
-  if (drive.queue_pending && !isActive(job)) return titleWithYear(drive.queue_pending.media);
   const storedTitle=titleWithYear(job) || titleWithYear(job?.raw);
   if (storedTitle) return storedTitle;
   if (job?.raw?.output_dir) return job.raw.output_dir.split("/").pop();
@@ -355,7 +348,6 @@ function tileSubtitle(drive, job) {
   if (drive.pending_intake) {
     return describeMedia(drive.pending_intake) || "Insert the disc to begin";
   }
-  if (drive.queue_pending && !isActive(job)) return [describeMedia(drive.queue_pending.media),drive.queue_pending.episodes ? "Episodes "+drive.queue_pending.episodes : ""].filter(Boolean).join(" · ");
   if (job) {
     return describeMedia(job)
       || plainMessage(job.last_message || job.current_operation)
@@ -377,12 +369,12 @@ function progressOf(job) {
 function tileMarkup(drive, index) {
   const job = tileJobFor(drive);
   const [className, label] = tileState(drive, job);
-  const showBar = isActive(job) || (job?.state === "complete" && !drive.queue_pending);
+  const showBar = isActive(job) || job?.state === "complete";
   const value = progressOf(job);
 
   const footer = showBar ? ripProgressMarkup(job, true) : "";
 
-  return `<button class="drive ${className}${showBar ? " has-rip-progress" : ""}" data-index="${index}">
+  const tile=`<button class="drive ${className}${showBar ? " has-rip-progress" : ""}" data-index="${index}">
     <div class="drive-id">${esc(driveLabel(drive.name))}</div>
     <div class="drive-state-rail"><div class="drive-state">${esc(label)}</div></div>
     <div class="drive-main">
@@ -391,6 +383,12 @@ function tileMarkup(drive, index) {
     </div>
     <div class="drive-footer">${footer}</div>
   </button>`;
+  const state=drive.queue_pending?.state;
+  const separate=drive.queue_pending && !drive.pending_intake && !isActive(job)
+    && ["reserved","failed","attention"].includes(state);
+  if(!separate)return tile;
+  const queueText=state==="failed"?"RETRY QUEUED DISC":state==="attention"?"CHECK QUEUE":"NEXT DISC IN QUEUE";
+  return `<div class="drive-queue-tile">${tile}<button type="button" class="drive-queue-button" data-queue-index="${index}">${queueText}</button></div>`;
 }
 
 function dashboardDriveKey(drive) {
@@ -444,6 +442,9 @@ function renderGrid() {
   grid.innerHTML=markup;
   grid.querySelectorAll("button.drive[data-index]").forEach(button=>{
     button.onclick=()=>openDrive(State.drives[Number(button.dataset.index)]);
+  });
+  grid.querySelectorAll("button[data-queue-index]").forEach(button=>{
+    button.onclick=()=>openQueueDrive(State.drives[Number(button.dataset.queueIndex)]);
   });
 }
 
@@ -937,16 +938,18 @@ async function submitIntake(event) {
  * ------------------------------------------------------------------ */
 
 function openQueueDrive(drive) {
+  if(!drive?.queue_pending)return;
   const entry=drive.queue_pending;
-  const ready=entry.state==="reserved" && discIsReady(drive) && drive.node_online;
+  const retry=entry.state==="failed";
+  const confirmable=["reserved","failed"].includes(entry.state);
   openModal(`Drive ${driveLabel(drive.name)} · Disc Queue`,
-    `<div class="drive-detail-grid">${detailRow("Next disc",entry.label)}
+    `<div class="drive-detail-grid">${detailRow(retry?"Retry disc":"Next disc",entry.label)}
       ${detailRow("Detected label",drive.media?.label || "No disc detected")}
       ${entry.expected_label ? detailRow("Expected label",entry.expected_label) : ""}
       ${entry.error ? detailRow("Attention",entry.error) : ""}</div>
-      <div class="note">${entry.state==="reserved" ? "Insert the disc shown above and close the tray. Confirm only when it is the correct disc." : "Open Disc Queue to review this assignment."}</div>
+      <div class="note">${retry?"Only retry after checking the physical disc is the same assigned disc. Previous partial files must be safely preserved.":entry.state==="reserved"?"Insert the disc shown above and close the tray. Confirm only when it is the correct disc.":"Open Disc Queue to review this assignment."}</div>
       <div class="drive-popup-actions">
-        ${entry.state==="reserved" ? '<button type="button" id="queueStart" class="drive-popup-btn primary-action popup-primary">Confirm correct disc &amp; start</button>' : ""}
+        ${confirmable ? '<button type="button" id="queueStart" class="drive-popup-btn primary-action popup-primary">'+(retry?'Confirm correct disc &amp; retry':'Confirm correct disc &amp; start')+'</button>' : ""}
         <a href="/disc-queue" class="drive-popup-btn dismiss-action">Open Disc Queue</a>
         <button type="button" class="drive-popup-btn dismiss-action" id="queueClose">Close</button>
       </div>`);
@@ -955,8 +958,16 @@ function openQueueDrive(drive) {
   if(start)start.onclick=async()=>{
     start.disabled=true;
     try {
-      await api(`/disc-queue/api/${entry.id}/confirm`, {method:"POST",body:JSON.stringify({node_id:drive.node_id,drive:drive.name,confirmed:true})});
-      closeModal("genericModal");toast("Queued disc started");await refresh();
+      const body={node_id:drive.node_id,drive:drive.name,confirmed:true};
+      if(retry){
+        const check=await api(`/disc-queue/api/${entry.id}/retry-check`);
+        if(!await window.confirmAction(`Retry ${check.assignment} in drive ${driveLabel(drive.name)}? Detected label: ${check.label}.${check.historical?" Previous terminal failure is retained in history after restart.":""} Verify the actual disc number; a box-set label may identify an entire season.`)){
+          start.disabled=false;return;
+        }
+        body.retry_failed=true;body.confirmed_label=check.label;
+      }
+      await api(`/disc-queue/api/${entry.id}/confirm`, {method:"POST",body:JSON.stringify(body)});
+      closeModal("genericModal");toast(retry?"Queued disc retry started":"Queued disc started");await refresh();
     } catch(error){toast(error.message);start.disabled=false;}
   };
 }
@@ -966,33 +977,27 @@ function openDrive(drive) {
   State.openDriveKey = { nodeId: drive.node_id, name: drive.name };
   const job = tileJobFor(drive);
   const [className, label] = tileState(drive, job);
-  if(drive.queue_pending && !drive.pending_intake && !isActive(job)) { openQueueDrive(drive); return; }
 
   // An idle drive goes straight to intake; that is the common case.
-  if (driveUseAllowed(drive) && ["empty", "disc-detected", "tray-open"].includes(className) && !drive.pending_intake) {
+  if (driveUseAllowed(drive) && ["empty", "disc-detected", "tray-open"].includes(className) && !drive.pending_intake && !drive.queue_pending) {
     openIntake(drive);
     return;
   }
 
   const media = drive.media || {};
-  const details =
-    detailRow("State", label) +
-    detailRow("Type", job?.media_type || job?.media?.media_type || "—") +
-    detailRow("Node", drive.node_name || drive.node_id) +
-    detailRow("Tray", plainMessage(trayOf(drive))) +
-    detailRow("Device", media.device || drive.device) +
-    detailRow("Disc", media.label) +
-    detailRow("Title", tileTitle(drive, job) || "—") +
-    detailRow("Artist / Author", job?.creator || job?.media?.creator) +
-    detailRow("Narrator", job?.narrator || job?.media?.narrator) +
-    detailRow("Barcode", drive.pending_intake?.barcode || job?.barcode) +
-    detailRow("Rip health", isActive(job) ? (healthSummary(job) || "Active") : "—") +
-    detailRow("Elapsed", isActive(job) ? formatDuration(jobElapsedSeconds(job)) : "—") +
-    detailRow("Estimated remaining", isActive(job) && etaForJob(job).remaining != null ? `~${formatDuration(etaForJob(job).remaining)}` : isActive(job) && job?.state === "ripping" ? "Calculating…" : "—") +
-    detailRow("Estimated total", isActive(job) && etaForJob(job).total != null ? `~${formatDuration(etaForJob(job).total)}` : isActive(job) && job?.state === "ripping" ? "Calculating…" : "—") +
-    detailRow("Latest update",
-      plainMessage(drive.pending_intake?.last_error || job?.last_message
-        || job?.current_operation || media.reason));
+  const details = [
+    ["State",label],["Type",job?.media_type || job?.media?.media_type],
+    ["Node",drive.node_name || drive.node_id],["Tray",plainMessage(trayOf(drive))],
+    ["Device",media.device || drive.device],["Disc",media.label],
+    ["Title",tileTitle(drive,job)],["Artist / Author",job?.creator || job?.media?.creator],
+    ["Narrator",job?.narrator || job?.media?.narrator],
+    ["Barcode",drive.pending_intake?.barcode || job?.barcode],
+    ["Rip health",isActive(job)?(healthSummary(job)||"Active"):null],
+    ["Elapsed",isActive(job)?formatDuration(jobElapsedSeconds(job)):null],
+    ["Estimated remaining",isActive(job)&&etaForJob(job).remaining!=null?`~${formatDuration(etaForJob(job).remaining)}`:isActive(job)&&job?.state==="ripping"?"Calculating…":null],
+    ["Estimated total",isActive(job)&&etaForJob(job).total!=null?`~${formatDuration(etaForJob(job).total)}`:isActive(job)&&job?.state==="ripping"?"Calculating…":null],
+    ["Latest update",plainMessage(drive.pending_intake?.last_error || job?.last_message || job?.current_operation || media.reason)]
+  ].filter(([,value])=>value!=null&&String(value).trim()&&value!=="—").map(([key,value])=>detailRow(key,value)).join("");
 
   const button = (action, text, style = "", disabled = false) =>
     `<button class="drive-popup-btn ${style}" type="button" data-drive-action="${action}"${disabled ? " disabled" : ""}>${text}</button>`;
@@ -1016,6 +1021,9 @@ function openDrive(drive) {
   } else if (drive.pending_intake) {
     primary = button("intake", "Edit details", "primary-action popup-primary");
     secondary = visibleTrayButton() + button("stop-waiting", "Stop waiting", "danger-action");
+  } else if (drive.queue_pending) {
+    // Queue actions never replace the current-disc popup or bypass queue CAS.
+    secondary = visibleTrayButton() + closeButton();
   } else if (FAILED_STATES.includes(job?.state) || job?.state === "cancelled") {
     primary = button("retry", "Retry rip", "primary-action popup-primary");
     secondary = visibleTrayButton() + button("clear", "Clear drive", "danger-action");

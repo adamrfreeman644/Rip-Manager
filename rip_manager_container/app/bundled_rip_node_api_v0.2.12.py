@@ -2193,7 +2193,94 @@ def start_rip(
     return _start_rip(drive_name, req)
 
 
-def _start_rip(drive_name, req, recovery_intent=None):
+class QueueRetryEvidence(BaseModel):
+    drive: str
+    state: str = Field(pattern="^(failed|verification_failed|cancelled)$")
+    started_at: float = Field(gt=0)
+    finished_at: float = Field(gt=0)
+    output_dir: str = Field(min_length=1,max_length=500)
+    media: RipRequest
+
+
+class QueueRetryRequest(BaseModel):
+    job_id: str = Field(min_length=1,max_length=128)
+    confirmed_label: str = Field(min_length=1,max_length=160)
+    media: RipRequest
+    historical: Optional[QueueRetryEvidence] = None
+
+
+def _validate_queue_retry(name, retry, output):
+    """Called under the node lock both before command preparation and start."""
+    old=jobs.get(retry.job_id)
+    requested=retry.media.model_dump(exclude={"auto_eject"})
+    if old is not None:
+        if (old.state not in {"failed","verification_failed","cancelled"}
+                or old.drive!=name or not old.finished_at
+                or old.request.model_dump(exclude={"auto_eject"})!=requested):
+            raise HTTPException(409,detail="Exact previous failed job is not confirmed; inspect the drive")
+        if old.output_dir!=output:
+            raise HTTPException(409,detail="Retry output differs from previous job; inspect storage")
+        if old.process is not None and old.process.poll() is None:
+            raise HTTPException(409,detail="Previous process is still active")
+        start=old.started_at
+        fingerprint=getattr(old,"recovery_fingerprint",None)
+    else:
+        # Authenticated Manager has checked the exact persisted terminal
+        # record. A pre-upgrade job may have disappeared on service restart.
+        # Never honor this fallback for an active or contradictory local intent.
+        evidence=retry.historical
+        if (evidence is None or evidence.drive!=name or evidence.finished_at<evidence.started_at
+                or evidence.finished_at>time.time()+5 or Path(evidence.output_dir)!=output
+                or evidence.media.model_dump(exclude={"auto_eject"})!=requested):
+            raise HTTPException(409,detail="Exact previous failed job is not confirmed; inspect the drive")
+        try:
+            previous_id=str(uuid.UUID(retry.job_id))
+            if previous_id!=retry.job_id:
+                raise ValueError("Noncanonical job ID")
+            path=RECOVERY_DIR/(previous_id+".json")
+            fingerprint=None
+            if path.exists():
+                intent=json.loads(path.read_text())
+                if (intent.get("id")!=previous_id or intent.get("state") not in {"failed","verification_failed","cancelled"}
+                        or intent.get("output")!=str(output) or intent.get("drive")!=name
+                        or {k:v for k,v in intent.get("request",{}).items() if k!="auto_eject"}!=requested):
+                    raise ValueError("Local recovery journal disagrees with terminal evidence")
+                fingerprint=intent.get("fingerprint")
+        except (OSError,ValueError,TypeError) as exc:
+            raise HTTPException(409,detail=f"Historical retry refused: {exc}") from exc
+        start=evidence.started_at
+    if any(j.id!=retry.job_id and j.drive==name and j.started_at>=start for j in jobs.values()):
+        raise HTTPException(409,detail="A newer job exists on this drive")
+    if output.exists() or output.is_symlink():
+        raise HTTPException(409,detail="Previous output still exists; wait for verified partial-file archival before retry")
+    return fingerprint
+
+
+def _fresh_retry_label(device):
+    # Low-level probe avoids relying on a cached filesystem label; a season
+    # label may cover several discs, so explicit human confirmation is required.
+    try:
+        raw=resolve_device(device)
+        result=run_command(["blkid","-p","-o","export",raw],timeout=MEDIA_PROBE_TIMEOUT)
+        if result.returncode:
+            raise ValueError("Disc is not freshly readable")
+        fs=dict(line.split("=",1) for line in result.stdout.splitlines() if "=" in line)
+        label=(fs.get("LABEL") or "").strip()
+        if not label:
+            raise ValueError("Disc label unavailable")
+        return label
+    except (OSError,ValueError,subprocess.SubprocessError) as exc:
+        raise HTTPException(409,detail=f"Cannot confirm physical disc: {exc}") from exc
+
+
+@app.post("/drives/{drive_name}/retry-queued")
+def retry_queued(drive_name: str, req: QueueRetryRequest,
+                 authorization: Optional[str] = Header(default=None)):
+    require_token(authorization)
+    return _start_rip(drive_name,req.media,queue_retry=req)
+
+
+def _start_rip(drive_name, req, recovery_intent=None, queue_retry=None):
 
     name = drive_name.upper()
     device = get_device(name)
@@ -2233,6 +2320,11 @@ def _start_rip(drive_name, req, recovery_intent=None):
         raise HTTPException(status_code=503, detail=f"Could not create output folders: {exc}") from exc
     output_dir = RIP_ROOT / build_output_name(req)
     output_key = str(output_dir.resolve(strict=False))
+    if queue_retry is not None:
+        with lock:
+            _validate_queue_retry(name,queue_retry,output_dir)
+        if _fresh_retry_label(device).casefold()!=queue_retry.confirmed_label.strip().casefold():
+            raise HTTPException(409,detail="Disc label changed since confirmation")
     raw_device = resolve_device(device)
     temp_paths: list[Path] = []
     if media_type in {"music", "audiobook"}:
@@ -2291,6 +2383,11 @@ def _start_rip(drive_name, req, recovery_intent=None):
             if (pending.get("state") == "recovering" and pending.get("output") == str(output_dir)
                     and (recovery_intent is None or pending["id"] != recovery_intent["id"])):
                 raise HTTPException(status_code=409, detail="Target is reserved for interrupted-rip recovery")
+        if queue_retry is not None:
+            prior=_validate_queue_retry(name,queue_retry,output_dir)
+            if prior and job.recovery_fingerprint!=prior:
+                raise HTTPException(409,detail="Disc fingerprint differs from previous failed rip")
+            job.recovery_retry=True  # no replacement, even for a manual retry
         if recovery_intent is not None:
             if not retry_evidence(recovery_intent, req.model_dump(), name, output_dir, job.recovery_fingerprint, True):
                 raise HTTPException(status_code=409, detail="Recovery identity changed or target is not empty")

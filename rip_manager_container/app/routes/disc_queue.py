@@ -15,6 +15,10 @@ def enable(req:queue.QueueToggle):
 def add(req:queue.QueueBatch):
     return {'ids':queue.add_batch(req)}
 
+@router.get('/{entry_id}/retry-check')
+async def retry_check(entry_id:int):
+    return await queue.retry_check(entry_id)
+
 @router.post('/{entry_id}/confirm')
 async def confirm(entry_id:int,req:queue.ConfirmDisc):
     return await queue.confirm(entry_id,req)

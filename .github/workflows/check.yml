@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, disc-queue-retry-20261231]
   workflow_dispatch:
 
 permissions:
@@ -67,6 +67,7 @@ jobs:
           node --check rip_manager_container/app/static/settings.js
           node rip_manager_container/tests/test_settings_search.cjs
           node --check rip_manager_container/app/static/app.js
+          node --check rip_manager_container/app/static/disc-queue.js
           node --check rip_manager_container/app/static/archive.js
           node --check rip_manager_container/app/static/library.js
           node --check rip_manager_container/app/static/downloads.js
@@ -80,7 +81,10 @@ jobs:
           npm install --no-save --package-lock=false playwright@1.58.2
           npx playwright install --with-deps chromium
       - name: Exercise GUI in Chromium
-        run: node rip_manager_container/tests/test_gui_browser.cjs
+        run: |
+          node rip_manager_container/tests/test_gui_browser.cjs
+          node rip_manager_container/tests/test_disc_queue_browser.cjs
+          node rip_manager_container/tests/test_queue_dashboard_browser.cjs
       - name: Save GUI screenshots
         if: always()
         uses: actions/upload-artifact@v4

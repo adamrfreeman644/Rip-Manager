@@ -1342,3 +1342,10 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .rip-flow-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:8px}
 .rip-flow-grid .kpi{min-width:0}
 .rip-flow-grid small,.rip-flow-note{display:block;color:var(--muted);font-size:.72rem;line-height:1.3;margin-top:5px}
+
+
+/* Queue controls are an independent, accessible action beside the drive tile.
+   Keep the drive itself clickable for its current-disc details. */
+.drive-queue-tile{display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0;min-width:0;gap:4px}
+.drive-queue-tile>.drive{height:100%;width:100%;min-height:0;min-width:0}
+.drive-queue-button{width:100%;min-height:32px;padding:6px 8px;border-radius:8px;font-size:clamp(10px,2.5vw,13px);font-weight:700;line-height:1.15;white-space:normal;touch-action:manipulation}

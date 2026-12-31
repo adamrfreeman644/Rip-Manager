@@ -283,6 +283,11 @@ def init_db() -> None:
     with write() as conn:
         conn.executescript(SCHEMA)
         conn.executescript(QUEUE_SCHEMA)
+        queue_columns = _columns(conn, 'disc_queue')
+        if 'confirmed_label' not in queue_columns:
+            conn.execute("ALTER TABLE disc_queue ADD COLUMN confirmed_label TEXT NOT NULL DEFAULT ''")
+        if 'previous_job_id' not in queue_columns:
+            conn.execute("ALTER TABLE disc_queue ADD COLUMN previous_job_id TEXT")
 
         # Columns added after 0.7.1. Existing databases are upgraded in place
         # so job history and node configuration survive the update.

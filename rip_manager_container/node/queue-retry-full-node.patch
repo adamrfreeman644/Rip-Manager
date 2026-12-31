@@ -1,0 +1,391 @@
+--- rip_node_api.py
++++ rip_node_api.py
+@@ -122,0 +123 @@
++import hashlib
+@@ -231,0 +233,3 @@
++EXPECTED_SHARE = os.getenv("RIP_NODE_EXPECTED_CIFS", "")
++RECOVERY_LOCK = os.getenv("RIP_NODE_RECOVERY_LOCK", "")
++RECOVERY_DIR = NODE_SETTINGS_FILE.parent / "recovery-intents"
+@@ -338,0 +343 @@
++        self.output_key = str(output_dir.absolute())
+@@ -1236 +1241,5 @@
+-    if not path.exists():
++    try:
++        if not path.exists():
++            return 0
++    except OSError:
++        # A stale CIFS handle must not turn every job/poll endpoint into 500.
+@@ -1499,0 +1509,82 @@
++
++def check_storage(root=None):
++    """Do not let a disconnected CIFS mount become an accidental local output."""
++    root = root or RIP_ROOT
++    if EXPECTED_SHARE:
++        result = subprocess.run(["findmnt", "--json", "--mountpoint", str(root),
++                                 "--output", "TARGET,SOURCE,FSTYPE"],
++                                capture_output=True, text=True, timeout=5, check=True)
++        filesystems = json.loads(result.stdout).get("filesystems", [])
++        if not any(row.get("source") == EXPECTED_SHARE and row.get("fstype") == "cifs"
++                   and row.get("target") == str(root) for row in filesystems):
++            raise OSError("Expected CIFS rip share is unavailable")
++    os.stat(root)
++    os.statvfs(root)
++    if not root.is_dir() or not os.access(root, os.W_OK | os.X_OK):
++        raise OSError("Rip share is unavailable or not writable")
++
++
++def disc_fingerprint(device):
++    """Fresh media identity; no label-only or cached matches for automatic retry."""
++    raw = resolve_device(device)
++    result = run_command(["blkid", "-p", "-o", "export", raw], timeout=MEDIA_PROBE_TIMEOUT)
++    if result.returncode:
++        return None
++    fs = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
++    hardware = run_command(["udevadm", "info", "--query=property", f"--name={raw}"],timeout=5)
++    if hardware.returncode:
++        return None
++    props = dict(line.split("=",1) for line in hardware.stdout.splitlines() if "=" in line)
++    serial, port = props.get("ID_SERIAL_SHORT") or props.get("ID_SERIAL"), props.get("ID_PATH")
++    if not all((fs.get("UUID"), fs.get("LABEL"), fs.get("TYPE"), serial, port)):
++        return None
++    capacity = run_command(["blockdev","--getsize64",raw], timeout=5)
++    size = int(capacity.stdout.strip() or "0")
++    if capacity.returncode or size < 4 * 1024 * 1024:
++        return None
++    # Sample separate regions instead of relying on labels or volume IDs alone.
++    digest = hashlib.sha256()
++    for block in (16, 512, (size // 2048) - 32):
++        data = subprocess.run(["dd", f"if={raw}", "bs=2048", f"skip={block}", "count=16",
++                               "iflag=fullblock", "status=none"], capture_output=True, timeout=8, check=True).stdout
++        if len(data) != 32768:
++            return None
++        digest.update(data)
++    return {"uuid":fs["UUID"], "label":fs["LABEL"], "type":fs["TYPE"],
++            "serial":serial, "port":port, "size":size, "sample_sha256":digest.hexdigest()}
++
++
++def save_recovery_intent(job, state):
++    """Keep credentials out of the local journal; assignment survives server loss."""
++    if not EXPECTED_SHARE:
++        return
++    RECOVERY_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
++    path = RECOVERY_DIR / (job.id + ".json")
++    payload = {"version":1, "id":job.id, "drive":job.drive,
++               "request":job.request.model_dump(), "output":str(job.output_dir),
++               "fingerprint":getattr(job, "recovery_fingerprint", None), "state":state}
++    write_intent(path, payload)
++
++
++def write_intent(path, payload):
++    tmp = path.with_suffix(".tmp")
++    with tmp.open("w", encoding="utf-8") as handle:
++        json.dump(payload, handle)
++        handle.flush()
++        os.fsync(handle.fileno())
++    os.replace(tmp, path)
++    fd = os.open(RECOVERY_DIR, os.O_RDONLY)
++    try:
++        os.fsync(fd)
++    finally:
++        os.close(fd)
++
++
++def retry_evidence(intent, request, drive, output, fingerprint, partials_archived):
++    """Never auto-restart on labels alone, different assignments, or an unarchived target."""
++    return bool(partials_archived and intent.get("state") in {"interrupted","storage_failed","recovering"}
++                and fingerprint and fingerprint == intent.get("fingerprint")
++                and intent.get("request") == request and intent.get("drive") == drive
++                and intent.get("output") == str(output) and not output.exists())
++
++
+@@ -1511,0 +1603 @@
++        check_storage()
+@@ -1531 +1623,6 @@
+-        prepare_replacement(job)
++        check_storage()
++        if getattr(job, "recovery_retry", False):
++            # A recovered attempt must start from a genuinely empty target.
++            job.output_dir.mkdir(parents=True, exist_ok=False)
++        else:
++            prepare_replacement(job)
+@@ -1569,0 +1667,2 @@
++            if job.ssd_emergency.startswith("SSD storage monitoring failed:"):
++                job.recovery_storage_failed = True
+@@ -1625 +1724,7 @@
+-            roll_back_replacement(job)
++            try:
++                check_storage()
++            except (OSError, ValueError, subprocess.SubprocessError):
++                job.recovery_storage_failed = True
++            else:
++                if not getattr(job,"recovery_storage_failed",False):
++                    roll_back_replacement(job)
+@@ -1628 +1733 @@
+-        job.state = "failed"
++        job.state = "cancelled" if job.state in {"cancelled","cancelling"} else "failed"
+@@ -1636 +1741,8 @@
+-        roll_back_replacement(job)
++        # A stale/disappeared share must not trigger a destructive rollback.
++        try:
++            check_storage()
++        except (OSError, ValueError, subprocess.SubprocessError):
++            job.recovery_storage_failed = True
++        else:
++            if not getattr(job,"recovery_storage_failed",False):
++                roll_back_replacement(job)
+@@ -1640 +1752,9 @@
+-        if RIP_ROOT == ssd_guard.ROOT:
++        try:
++            check_storage()
++        except (OSError, ValueError, subprocess.SubprocessError):
++            job.recovery_storage_failed = True
++        try:
++            save_recovery_intent(job, "storage_failed" if (job.state not in {"cancelled","complete"} and getattr(job,"recovery_storage_failed",False)) else job.state)
++        except OSError:
++            pass
++        if RIP_ROOT == ssd_guard.ROOT and not (EXPECTED_SHARE and getattr(job,"recovery_storage_failed",False) and getattr(job,"recovery_fingerprint",None)):
+@@ -1660 +1780 @@
+-            output_key = str(job.output_dir.resolve(strict=False))
++            output_key = job.output_key
+@@ -1662,0 +1783,2 @@
++        if getattr(job,"mount_guard",None):
++            job.mount_guard.close()
+@@ -2117,0 +2240,91 @@
++    return _start_rip(drive_name, req)
++
++
++class QueueRetryEvidence(BaseModel):
++    drive: str
++    state: str = Field(pattern="^(failed|verification_failed|cancelled)$")
++    started_at: float = Field(gt=0)
++    finished_at: float = Field(gt=0)
++    output_dir: str = Field(min_length=1,max_length=500)
++    media: RipRequest
++
++
++class QueueRetryRequest(BaseModel):
++    job_id: str = Field(min_length=1,max_length=128)
++    confirmed_label: str = Field(min_length=1,max_length=160)
++    media: RipRequest
++    historical: Optional[QueueRetryEvidence] = None
++
++
++def _validate_queue_retry(name, retry, output):
++    """Called under the node lock both before command preparation and start."""
++    old=jobs.get(retry.job_id)
++    requested=retry.media.model_dump(exclude={"auto_eject"})
++    if old is not None:
++        if (old.state not in {"failed","verification_failed","cancelled"}
++                or old.drive!=name or not old.finished_at
++                or old.request.model_dump(exclude={"auto_eject"})!=requested):
++            raise HTTPException(409,detail="Exact previous failed job is not confirmed; inspect the drive")
++        if old.output_dir!=output:
++            raise HTTPException(409,detail="Retry output differs from previous job; inspect storage")
++        if old.process is not None and old.process.poll() is None:
++            raise HTTPException(409,detail="Previous process is still active")
++        start=old.started_at
++        fingerprint=getattr(old,"recovery_fingerprint",None)
++    else:
++        # Authenticated Manager has checked the exact persisted terminal
++        # record. A pre-upgrade job may have disappeared on service restart.
++        # Never honor this fallback for an active or contradictory local intent.
++        evidence=retry.historical
++        if (evidence is None or evidence.drive!=name or evidence.finished_at<evidence.started_at
++                or evidence.finished_at>time.time()+5 or Path(evidence.output_dir)!=output
++                or evidence.media.model_dump(exclude={"auto_eject"})!=requested):
++            raise HTTPException(409,detail="Exact previous failed job is not confirmed; inspect the drive")
++        try:
++            previous_id=str(uuid.UUID(retry.job_id))
++            if previous_id!=retry.job_id:
++                raise ValueError("Noncanonical job ID")
++            path=RECOVERY_DIR/(previous_id+".json")
++            fingerprint=None
++            if path.exists():
++                intent=json.loads(path.read_text())
++                if (intent.get("id")!=previous_id or intent.get("state") not in {"failed","verification_failed","cancelled"}
++                        or intent.get("output")!=str(output) or intent.get("drive")!=name
++                        or {k:v for k,v in intent.get("request",{}).items() if k!="auto_eject"}!=requested):
++                    raise ValueError("Local recovery journal disagrees with terminal evidence")
++                fingerprint=intent.get("fingerprint")
++        except (OSError,ValueError,TypeError) as exc:
++            raise HTTPException(409,detail=f"Historical retry refused: {exc}") from exc
++        start=evidence.started_at
++    if any(j.id!=retry.job_id and j.drive==name and j.started_at>=start for j in jobs.values()):
++        raise HTTPException(409,detail="A newer job exists on this drive")
++    if output.exists() or output.is_symlink():
++        raise HTTPException(409,detail="Previous output still exists; wait for verified partial-file archival before retry")
++    return fingerprint
++
++
++def _fresh_retry_label(device):
++    # Low-level probe avoids relying on a cached filesystem label; a season
++    # label may cover several discs, so explicit human confirmation is required.
++    try:
++        raw=resolve_device(device)
++        result=run_command(["blkid","-p","-o","export",raw],timeout=MEDIA_PROBE_TIMEOUT)
++        if result.returncode:
++            raise ValueError("Disc is not freshly readable")
++        fs=dict(line.split("=",1) for line in result.stdout.splitlines() if "=" in line)
++        label=(fs.get("LABEL") or "").strip()
++        if not label:
++            raise ValueError("Disc label unavailable")
++        return label
++    except (OSError,ValueError,subprocess.SubprocessError) as exc:
++        raise HTTPException(409,detail=f"Cannot confirm physical disc: {exc}") from exc
++
++
++@app.post("/drives/{drive_name}/retry-queued")
++def retry_queued(drive_name: str, req: QueueRetryRequest,
++                 authorization: Optional[str] = Header(default=None)):
++    require_token(authorization)
++    return _start_rip(drive_name,req.media,queue_retry=req)
++
++
++def _start_rip(drive_name, req, recovery_intent=None, queue_retry=None):
+@@ -2150,0 +2364 @@
++        check_storage()
+@@ -2152 +2366 @@
+-    except OSError as exc:
++    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+@@ -2155,0 +2370,5 @@
++    if queue_retry is not None:
++        with lock:
++            _validate_queue_retry(name,queue_retry,output_dir)
++        if _fresh_retry_label(device).casefold()!=queue_retry.confirmed_label.strip().casefold():
++            raise HTTPException(409,detail="Disc label changed since confirmation")
+@@ -2183,0 +2403,7 @@
++    job.output_key = output_key
++    job.recovery_fingerprint = None
++    if EXPECTED_SHARE and media_type in {"movie","tv"}:
++        try:
++            job.recovery_fingerprint = disc_fingerprint(device)
++        except (OSError, ValueError, subprocess.SubprocessError):
++            pass
+@@ -2200,0 +2427,35 @@
++        for intent_path in RECOVERY_DIR.glob("*.json"):
++            try:
++                pending = json.loads(intent_path.read_text())
++            except (OSError, ValueError):
++                continue
++            if (pending.get("state") == "recovering" and pending.get("output") == str(output_dir)
++                    and (recovery_intent is None or pending["id"] != recovery_intent["id"])):
++                raise HTTPException(status_code=409, detail="Target is reserved for interrupted-rip recovery")
++        if queue_retry is not None:
++            prior=_validate_queue_retry(name,queue_retry,output_dir)
++            if prior and job.recovery_fingerprint!=prior:
++                raise HTTPException(409,detail="Disc fingerprint differs from previous failed rip")
++            job.recovery_retry=True  # no replacement, even for a manual retry
++        if recovery_intent is not None:
++            if not retry_evidence(recovery_intent, req.model_dump(), name, output_dir, job.recovery_fingerprint, True):
++                raise HTTPException(status_code=409, detail="Recovery identity changed or target is not empty")
++            job.recovery_retry = True
++        if RECOVERY_LOCK:
++            try:
++                guard = open(RECOVERY_LOCK, "rb")
++                try:
++                    fcntl.flock(guard, fcntl.LOCK_SH | fcntl.LOCK_NB)
++                    check_storage()
++                except Exception:
++                    guard.close()
++                    raise
++                job.mount_guard = guard
++            except (OSError, ValueError, subprocess.SubprocessError) as exc:
++                raise HTTPException(status_code=503, detail=f"Intake recovery in progress: {exc}") from exc
++        try:
++            save_recovery_intent(job, "interrupted")
++        except OSError as exc:
++            if getattr(job,"mount_guard",None):
++                job.mount_guard.close()
++            raise HTTPException(status_code=503, detail=f"Could not journal rip assignment: {exc}") from exc
+@@ -2218,0 +2480,91 @@
++
++
++class RecoveryAck(BaseModel):
++    archived: bool = False
++
++@app.get("/recovery/intents")
++def recovery_intents(authorization: Optional[str] = Header(default=None)):
++    require_token(authorization)
++    if not EXPECTED_SHARE:
++        return []
++    try:
++        check_storage()
++    except (OSError, ValueError, subprocess.SubprocessError):
++        return []
++    with lock:
++        active = set(drive_active_job.values())
++    out = []
++    for path in sorted(RECOVERY_DIR.glob("*.json")):
++        try:
++            intent = json.loads(path.read_text())
++        except (ValueError, OSError):
++            continue
++        if (intent.get("id") not in active and intent.get("state") in {"interrupted","storage_failed"}
++                and intent.get("fingerprint") and intent.get("request",{}).get("media_type") in {"movie","tv"}):
++            out.append(intent)
++    return out
++
++@app.post("/recovery/{job_id}/claim")
++def claim_recovery(job_id: str, authorization: Optional[str] = Header(default=None)):
++    require_token(authorization)
++    if not EXPECTED_SHARE:
++        raise HTTPException(status_code=409, detail="Recovery not configured")
++    try:
++        job_id = str(uuid.UUID(job_id))
++        path = RECOVERY_DIR / (job_id + ".json")
++        check_storage()
++        with lock:
++            intent = json.loads(path.read_text())
++            if (intent.get("state") not in {"interrupted","storage_failed","recovering"}
++                    or intent["drive"] in drive_active_job or str(Path(intent["output"]).resolve()) in active_output_dirs):
++                raise ValueError("Recovery intent already handled or target busy")
++            intent["state"] = "recovering"
++            write_intent(path,intent)
++            return intent
++    except (ValueError, KeyError, OSError, subprocess.SubprocessError) as exc:
++        raise HTTPException(status_code=409, detail=f"Recovery claim refused: {exc}") from exc
++
++class RecoveryDefer(BaseModel):
++    reason: str = Field(max_length=300)
++
++@app.post("/recovery/{job_id}/defer")
++def defer_recovery(job_id: str, req: RecoveryDefer, authorization: Optional[str] = Header(default=None)):
++    require_token(authorization)
++    try:
++        path = RECOVERY_DIR / (str(uuid.UUID(job_id)) + ".json")
++        with lock:
++            intent = json.loads(path.read_text())
++            if intent.get("state") != "recovering" or intent["drive"] in drive_active_job:
++                raise ValueError("Recovery intent is not safely deferrable")
++            write_intent(path, {**intent,"state":"needs_attention","reason":req.reason})
++    except (OSError,ValueError,KeyError) as exc:
++        raise HTTPException(status_code=409, detail=str(exc)) from exc
++    return {"ok":True}
++
++@app.post("/recovery/{job_id}/resume")
++def resume_recovery(job_id: str, ack: RecoveryAck, authorization: Optional[str] = Header(default=None)):
++    require_token(authorization)
++    if not EXPECTED_SHARE or not ack.archived:
++        raise HTTPException(status_code=409, detail="Verified archive acknowledgement required")
++    try:
++        job_id = str(uuid.UUID(job_id))
++        path = RECOVERY_DIR / (job_id + ".json")
++        intent = json.loads(path.read_text())
++        check_storage()
++        req = RipRequest(**intent["request"])
++    except (ValueError, KeyError, OSError, subprocess.SubprocessError) as exc:
++        raise HTTPException(status_code=409, detail=f"Recovery unavailable: {exc}") from exc
++    if intent.get("state") not in {"recovering"}:
++        raise HTTPException(status_code=409, detail="Recovery intent no longer pending")
++    with lock:
++        if intent["drive"] in drive_active_job:
++            raise HTTPException(status_code=409, detail="Recovery drive busy")
++    # Do not lock a drive forever when the person swapped the old disc.
++    try:
++        result = _start_rip(intent["drive"], req, recovery_intent=intent)
++    except HTTPException as exc:
++        if exc.status_code == 409 and exc.detail == "Recovery identity changed or target is not empty":
++            write_intent(path,{**intent,"state":"archived_attention","reason":str(exc.detail)})
++        raise
++    write_intent(path, {**intent, "state":"retried", "retry_job_id":result["job"]["id"]})
++    return result

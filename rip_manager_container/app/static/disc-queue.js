@@ -29,10 +29,16 @@ function render(data){
    if(row.error)info.append(el('p',row.error,'error'));
    if(row.state==='reserved')info.append(el('p','Insert this disc, close the tray, wait for detection, then confirm.','small'));
    const actions=el('div',null,'actions');
-   if(row.state==='reserved'&&data.enabled){
-     actions.append(button('Confirm & start',async()=>{
-       if(!confirm('Is '+row.label+' physically in drive '+driveName(row.drive)+'?'))return;
-       await post('/'+row.id+'/confirm',{node_id:row.node_id,drive:row.drive,confirmed:true});tell('Rip started on '+driveName(row.drive)+'.')
+   if(['reserved','failed'].includes(row.state)&&data.enabled){
+     const retry=row.state==='failed';
+     actions.append(button(retry?'Confirm & retry':'Confirm & start',async()=>{
+       const body={node_id:row.node_id,drive:row.drive,confirmed:true};
+       if(retry){
+         const check=await call('/'+row.id+'/retry-check');
+         if(!confirm('Retry '+check.assignment+' in drive '+driveName(row.drive)+'? Detected label: '+check.label+'.'+(check.historical?' Previous terminal failure retained in history after restart.':'')+' Check the actual disc number, as the label may cover an entire season.'))return;
+         body.retry_failed=true;body.confirmed_label=check.label;
+       }else if(!confirm('Is '+row.label+' physically in drive '+driveName(row.drive)+'?'))return;
+       await post('/'+row.id+'/confirm',body);tell(retry?'Rip retry started on '+driveName(row.drive)+'.':'Rip started on '+driveName(row.drive)+'.')
      },'primary'));
    }
    if(['reserved','failed','queued'].includes(row.state)){

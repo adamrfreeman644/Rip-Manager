@@ -19,6 +19,7 @@ const root=path.join(__dirname,'../app/static');
    await page.route('**/disc-queue/api**',async route=>{
     const req=route.request(),p=new URL(req.url()).pathname;
     if(req.method()==='GET'){
+     if(p.endsWith('/retry-check'))return route.fulfill({json:{label:'PRISON_BREAK_SEASON_3',assignment:items[0].label,job_id:'test',failure:'Failed to open disc · Exit code 11'}});
      const counts={};items.forEach(x=>counts[x.state]=(counts[x.state]||0)+1);
      return route.fulfill({json:{enabled,counts,total:items.length,items}});
     }
@@ -44,6 +45,13 @@ const root=path.join(__dirname,'../app/static');
    await page.getByRole('button',{name:'Confirm & start'}).click();
    await page.waitForFunction(()=>document.querySelector('#message').textContent.includes('Rip started'));
    assert.deepEqual(requests.find(x=>x.p.endsWith('/confirm')).body,{node_id:'fixture',drive:'EXTERNAL',confirmed:true});
+   items[0].state='failed';items[0].error='Failed to open disc · Exit code 11';
+   await page.reload();await page.waitForSelector('.queue-item.failed');
+   assert(await page.getByText('Failed to open disc · Exit code 11').isVisible());
+   await page.getByRole('button',{name:'Confirm & retry'}).click();
+   await page.waitForFunction(()=>document.querySelector('#message').textContent.includes('Rip retry started'));
+   assert.deepEqual(requests.filter(x=>x.p.endsWith('/confirm')).at(-1).body,
+      {node_id:'fixture',drive:'EXTERNAL',confirmed:true,retry_failed:true,confirmed_label:'PRISON_BREAK_SEASON_3'});
    await page.getByText('Bulk add multiple series / seasons').click();
    await page.fill('#bulk','House M.D. | 2004 | tv | 1 | 5-6\nPrison Break | 2005 | tv | 4 | 1 | 1–4');
    await page.getByRole('button',{name:'Add rows to queue'}).click();
