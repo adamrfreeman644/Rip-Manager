@@ -22,11 +22,14 @@ import disc_intake
 import jobs as job_history
 import nodes as node_client
 import mover
+import outage_recovery
 
 log = logging.getLogger("rip-manager.poller")
 
 wakeup = asyncio.Event()
 _task: Optional[asyncio.Task] = None
+_recovery_tasks = {}
+_recovery_last = {}
 
 
 def has_active_jobs(job_list: List[dict]) -> bool:
@@ -137,6 +140,30 @@ async def _start_pending(node: sqlite3.Row, drives: List[dict]) -> None:
         log.info("Auto-started %s on %s: %s", drive_name, node["id"], row["title"])
 
 
+async def recover_node(node, base, headers):
+    node_id = node["id"]
+    if not db.get_setting_bool("mover_enabled"):
+        return
+    try:
+        intents = await node_client.get_json(f"{base}/recovery/intents", headers)
+    except Exception:
+        # Legacy node or temporarily unavailable. No cached fallback.
+        return
+    if not isinstance(intents,list):
+        return
+    for intent in intents:
+        try:
+            if not node_client.drive_preference(node_id,intent["drive"],"enabled",True):
+                continue
+            intent = await node_client.post(node,f"/recovery/{intent['id']}/claim",{})
+            await asyncio.to_thread(outage_recovery.preserve_interrupted,node_id,intent)
+            result = await node_client.post(node,f"/recovery/{intent['id']}/resume",{"archived":True})
+            await asyncio.to_thread(job_history.record_started_job,node_id,intent["drive"],
+                                    intent["request"],result,True)
+        except Exception as exc:
+            log.warning("Interrupted recovery deferred on %s: %s",node_id,exc)
+
+
 async def poll_node(node_id: str) -> None:
     node = db.query_one("SELECT * FROM nodes WHERE id=?", (node_id,))
     if not node or not node["enabled"]:
@@ -176,12 +203,18 @@ async def poll_node(node_id: str) -> None:
         completed = await asyncio.to_thread(_store_node_results, node_id, now, drives_result, jobs_result, stats_result)
         for manager_job_id in completed:
             await asyncio.to_thread(mover.enqueue, manager_job_id, True)
+        if isinstance(jobs_result,list):
+            await asyncio.to_thread(outage_recovery.reconcile_completed_polled,node_id,jobs_result)
     except sqlite3.Error as exc:
         log.error("Could not store poll results for %s: %s", node_id, exc)
         return
 
     if isinstance(drives_result, list):
         await _start_pending(node, drives_result)
+    previous = _recovery_tasks.get(node_id)
+    if isinstance(drives_result,list) and isinstance(jobs_result,list) and (not previous or previous.done()) and now-_recovery_last.get(node_id,0)>=60:
+        _recovery_last[node_id]=now
+        _recovery_tasks[node_id]=asyncio.create_task(recover_node(node,base,headers))
 
 
 async def poll_once() -> None:

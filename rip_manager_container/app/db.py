@@ -333,6 +333,8 @@ def init_db() -> None:
             ("ai_state", "TEXT"),
             ("ai_plan_id", "TEXT"),
             ("ai_error", "TEXT"),
+            ("recovery_receipt", "TEXT"),
+            ("retry_at", "REAL"),
         ):
             if column not in transfer_columns:
                 conn.execute(f"ALTER TABLE transfer_queue ADD COLUMN {column} {definition}")

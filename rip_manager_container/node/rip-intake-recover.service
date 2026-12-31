@@ -1,0 +1,6 @@
+[Unit]
+Description=Recover exact configured Rip Intake mount only when idle
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/rip-node/intake-recovery.conf
+ExecStart=/usr/local/sbin/rip-intake-recover.sh

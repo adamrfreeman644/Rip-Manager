@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import errno
 import json
 import logging
 import os
@@ -156,7 +157,11 @@ def _verify_source(source: Path, snapshot: dict, digests: dict) -> None:
                 raise IOError(f"Source changed during transfer: {relative}; source retained")
         if _source_snapshot(source) != snapshot:
             raise IOError("Source changed during verification; source retained")
-    except (OSError, ValueError) as exc:
+    except OSError as exc:
+        if exc.errno in {errno.ESTALE, errno.ENOTCONN, errno.ENETDOWN, errno.ENETUNREACH, errno.EHOSTDOWN, errno.EHOSTUNREACH, errno.ETIMEDOUT, errno.ECONNRESET}:
+            raise
+        raise IOError(f"Source changed or could not be verified; source retained: {exc}") from exc
+    except ValueError as exc:
         raise IOError(f"Source changed or could not be verified; source retained: {exc}") from exc
 
 
@@ -174,9 +179,114 @@ def _verify_destination(destination: Path, digests: dict, owner=None) -> None:
             raise IOError(f"Verification failed for {relative}")
 
 
+
+def _fsync_directory(path):
+    fd=os.open(path,os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _sync_tree_directories(root):
+    for directory in sorted((p for p in root.rglob("*") if p.is_dir()), key=lambda p: -len(p.parts)):
+        _fsync_directory(directory)
+    _fsync_directory(root)
+
+
+def _verify_remaining_source(source, digests):
+    """Allow recovery after our own interrupted cleanup, never delete new data."""
+    before = _source_snapshot(source)
+    for path in sorted(source.rglob("*")):
+        if path.is_file():
+            relative = path.relative_to(source)
+            if relative not in digests or _hash(path) != digests[relative]:
+                raise IOError("Remaining source changed; source retained")
+    if before != _source_snapshot(source):
+        raise IOError("Remaining source changed during recovery; source retained")
+
+
+def _checkpoint(transfer_id, owner, source_digests, destination_digests, total, review):
+    """Durable receipt written before promotion, not a proof of promotion."""
+    payload = {"owner": owner, "source": {p.as_posix(): h for p,h in source_digests.items()},
+               "destination": {p.as_posix(): h for p,h in destination_digests.items()},
+               "bytes": total, "review": review}
+    _set(transfer_id, recovery_receipt=json.dumps(payload, sort_keys=True))
+
+
+def _resume_promoted(transfer, job, source, destination, owner):
+    """Only trust a destination from this exact transaction, with verified bytes."""
+    raw = transfer.get("recovery_receipt")
+    if not raw:
+        return False
+    receipt = json.loads(raw)
+    if receipt["owner"] != owner:
+        raise IOError("Recovery receipt destination does not match; source retained")
+    marker = destination / ".rip-manager-owner.json"
+    expected = {Path(p): h for p,h in receipt["destination"].items()}
+    # Archive finalization updates the generated metadata sidecars. Reverify
+    # all other original content byte-for-byte, with exact path inventory.
+    generated = {Path("disc-info.json"),Path("disc-info.txt"),Path("rip-manager-prep.json")}
+    if marker.exists() and (marker.is_symlink() or json.loads(marker.read_text()) != owner):
+        raise IOError("Recovery ownership marker mismatch")
+    actual = {r:p for p,r,_ in _inventory(destination) if r.as_posix() != ".rip-manager-owner.json"}
+    if set(actual)-generated != set(expected)-generated:
+        raise IOError("Recovery destination inventory changed")
+    for relative in set(expected)-generated:
+        if _hash(actual[relative]) != expected[relative]:
+            raise IOError(f"Recovery destination verification failed: {relative}")
+    _sync_tree_directories(destination)
+    _fsync_directory(destination.parent)
+    warning = receipt.get("review")
+    # Do not clean up a source which has changed, or which we cannot read.
+    # The verified destination remains usable; preserve any remaining source
+    # for separate review unless its entire inventory still matches.
+    if source.exists() and not warning and db.get_setting_bool("mover_delete_source", True):
+        try:
+            source_expected = {Path(p): h for p,h in receipt["source"].items()}
+            _verify_remaining_source(source, source_expected)
+            shutil.rmtree(source)
+        except (OSError, ValueError) as exc:
+            warning = f"Transfer recovered; remaining source retained: {exc}"
+    archive.set_final_dir(job["manager_job_id"], destination)
+    tv_pending = bool(warning and warning.startswith("Verified TV disc held"))
+    movie_pending = bool(warning and warning.startswith("Verified movie held"))
+    ai_enabled = bool(transfer.get("ai_requested") and db.get_setting_bool("local_ai_on_demand",True)
+                      and (job.get("verification") or {}).get("ok") and (job.get("verification") or {}).get("files"))
+    _set(transfer["id"], state="publishing" if tv_pending else "complete", bytes_copied=receipt["bytes"],
+         files_copied=len(receipt["source"]), finished_at=time.time(),
+         error=warning, ai_state="queued" if movie_pending and ai_enabled else None)
+    if tv_pending:
+        try:
+            import tv_specials
+            result=tv_specials.automatically_publish(transfer["id"],job)
+            if not result and job.get("season",0)>0:
+                import tv_episodes
+                result=tv_episodes.automatically_publish(transfer["id"],job)
+            if result:
+                warning=None
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            warning=f"TV disc verified; episode match needs review: {exc}"
+        finally:
+            _set(transfer["id"],state="complete",error=warning,
+                 ai_state="queued" if warning and ai_enabled else None)
+    if marker.exists():
+        marker.unlink()
+    return True
+
 def _copy_transfer(transfer: dict, job: dict) -> None:
     transfer_id = transfer["id"]
     source, destination = _resolve_paths(job)
+    # A committed receipt must be examined before source-dependent preparation.
+    # A crash after verified source removal can leave only the destination.
+    if transfer.get("recovery_receipt"):
+        prior = json.loads(transfer["recovery_receipt"])
+        recorded = Path(prior["owner"]["destination"])
+        root = Path(db.get_setting("mover_destination_root", "/media")).resolve()
+        if _under(recorded.resolve(), root) and recorded.resolve() == recorded and recorded.exists():
+            previous_owner = {"transfer_id":transfer_id,"job":job["manager_job_id"],"source":str(source),"destination":str(recorded)}
+            if _resume_promoted(transfer, job, source, recorded, previous_owner):
+                return
     tv_review = job.get("media_type") == "tv" and job.get("drive") not in {"INTAKE", "RECOVERY"}
     verified_movie = job.get("media_type") == "movie" and job.get("drive") not in {"INTAKE", "RECOVERY"} and bool((job.get("verification") or {}).get("files"))
     movie_review = None
@@ -201,6 +311,8 @@ def _copy_transfer(transfer: dict, job: dict) -> None:
     if (source/marker_name).exists():
         raise ValueError("Source contains a reserved Mover ownership file; source retained")
     if destination.exists():
+        if _resume_promoted(transfer, job, source, destination, owner):
+            return
         raise FileExistsError(f"Destination already exists: {destination}")
     # The generated text sidecar is the completion marker for preparation.
     # It is written only for the exact completed job being transferred.
@@ -286,10 +398,18 @@ def _copy_transfer(transfer: dict, job: dict) -> None:
         original_by_hash = {}
         for r, digest in before.items():
             original_by_hash.setdefault(digest, []).append(r)
-    os.replace(partial, destination)
-    (destination/marker_name).unlink()
     warning = ("Verified TV disc held in Intake/Review; episode numbering needs review" if tv_review
                else f"Verified movie held in Intake/Review: {movie_review}" if movie_review else None)
+    destination_digests = {r: digest for r, (digest, _) in prepared_paths.items()} if verified_movie else digests
+    _sync_tree_directories(partial)
+    _checkpoint(transfer_id, owner, digests, destination_digests, total, warning)
+    # An owned folder is promoted only after the receipt is durable.
+    # Never overwrite an unrelated destination, including a race with another writer.
+    if destination.exists():
+        raise FileExistsError(f"Destination already exists: {destination}")
+    os.rename(partial, destination)
+    _fsync_directory(destination.parent)
+    (destination/marker_name).unlink()
     try:
         archive.set_final_dir(job["manager_job_id"], destination)
     except OSError as exc:
@@ -354,7 +474,9 @@ def _copy_transfer(transfer: dict, job: dict) -> None:
 
 
 def _next() -> Optional[dict]:
-    row = db.query_one("SELECT * FROM transfer_queue WHERE state='queued' ORDER BY created_at,id LIMIT 1")
+    row = db.query_one(
+        "SELECT * FROM transfer_queue WHERE state='queued' AND (retry_at IS NULL OR retry_at<=?) ORDER BY created_at,id LIMIT 1",
+        (time.time(),))
     return dict(row) if row else None
 
 
@@ -383,7 +505,7 @@ def retry(transfer_id: int) -> None:
     if row["state"] not in {"failed", "cancelled"}:
         raise ValueError("Only failed or cancelled transfers can be retried")
     _set(transfer_id, state="queued", error=None, bytes_copied=0, files_copied=0,
-         started_at=None, finished_at=None)
+         started_at=None, finished_at=None, retry_at=None)
     wake()
 
 
@@ -414,7 +536,15 @@ async def _loop() -> None:
                 raise
             except Exception as exc:
                 log.exception("Transfer %s failed", transfer["id"])
-                _set(transfer["id"], state="failed", error=str(exc), finished_at=time.time())
+                transient = isinstance(exc, FileNotFoundError) or (isinstance(exc, OSError) and exc.errno in {
+                    errno.ESTALE, errno.ENOTCONN, errno.ENETDOWN, errno.ENETUNREACH,
+                    errno.EHOSTDOWN, errno.EHOSTUNREACH, errno.ETIMEDOUT, errno.ECONNRESET,
+                })
+                if transient:
+                    _set(transfer["id"], state="queued", error=f"Storage unavailable; retrying in 60s: {exc}",
+                         retry_at=time.time()+60, finished_at=None)
+                else:
+                    _set(transfer["id"], state="failed", error=str(exc), finished_at=time.time())
             continue
         try:
             _wakeup.clear()
