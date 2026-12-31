@@ -337,6 +337,7 @@ class Job:
         self.id = str(uuid.uuid4())
         self.drive = drive
         self.output_dir = output_dir
+        self.output_key = str(output_dir.absolute())
         self.command = command
         self.request = request
         self.engine = engine
@@ -1234,7 +1235,11 @@ def close_drive(device: str) -> None:
 
 def directory_size(path: Path) -> int:
     """Best-effort recursive size of a job output folder."""
-    if not path.exists():
+    try:
+        if not path.exists():
+            return 0
+    except OSError:
+        # A stale CIFS handle must not turn every job/poll endpoint into 500.
         return 0
     total = 0
     for root, _, files in os.walk(path):
@@ -1517,7 +1522,10 @@ def disc_fingerprint(device):
     if result.returncode:
         return None
     fs = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
-    props = get_udev_properties(device)
+    hardware = run_command(["udevadm", "info", "--query=property", f"--name={raw}"],timeout=5)
+    if hardware.returncode:
+        return None
+    props = dict(line.split("=",1) for line in hardware.stdout.splitlines() if "=" in line)
     serial, port = props.get("ID_SERIAL_SHORT") or props.get("ID_SERIAL"), props.get("ID_PATH")
     if not all((fs.get("UUID"), fs.get("LABEL"), fs.get("TYPE"), serial, port)):
         return None
@@ -1706,7 +1714,7 @@ def run_rip(job: Job) -> None:
         except (OSError, ValueError, subprocess.SubprocessError):
             job.recovery_storage_failed = True
         try:
-            save_recovery_intent(job, "storage_failed" if getattr(job,"recovery_storage_failed",False) else job.state)
+            save_recovery_intent(job, "storage_failed" if (job.state not in {"cancelled","complete"} and getattr(job,"recovery_storage_failed",False)) else job.state)
         except OSError:
             pass
         for temp_path in job.temp_paths:
@@ -1720,7 +1728,7 @@ def run_rip(job: Job) -> None:
         with lock:
             if drive_active_job.get(drive) == job.id:
                 drive_active_job.pop(drive, None)
-            output_key = str(job.output_dir.resolve(strict=False))
+            output_key = job.output_key
             if active_output_dirs.get(output_key) == job.id:
                 active_output_dirs.pop(output_key, None)
         if getattr(job,"mount_guard",None):
@@ -2251,6 +2259,7 @@ def _start_rip(drive_name, req, recovery_intent=None):
         engine = "makemkv"
 
     job = Job(name, output_dir, command, req, engine=engine, temp_paths=temp_paths)
+    job.output_key = output_key
     job.recovery_fingerprint = None
     if EXPECTED_SHARE and media_type in {"movie","tv"}:
         try:
@@ -2366,6 +2375,23 @@ def claim_recovery(job_id: str, authorization: Optional[str] = Header(default=No
             return intent
     except (ValueError, KeyError, OSError, subprocess.SubprocessError) as exc:
         raise HTTPException(status_code=409, detail=f"Recovery claim refused: {exc}") from exc
+
+class RecoveryDefer(BaseModel):
+    reason: str = Field(max_length=300)
+
+@app.post("/recovery/{job_id}/defer")
+def defer_recovery(job_id: str, req: RecoveryDefer, authorization: Optional[str] = Header(default=None)):
+    require_token(authorization)
+    try:
+        path = RECOVERY_DIR / (str(uuid.UUID(job_id)) + ".json")
+        with lock:
+            intent = json.loads(path.read_text())
+            if intent.get("state") != "recovering" or intent["drive"] in drive_active_job:
+                raise ValueError("Recovery intent is not safely deferrable")
+            write_intent(path, {**intent,"state":"needs_attention","reason":req.reason})
+    except (OSError,ValueError,KeyError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"ok":True}
 
 @app.post("/recovery/{job_id}/resume")
 def resume_recovery(job_id: str, ack: RecoveryAck, authorization: Optional[str] = Header(default=None)):

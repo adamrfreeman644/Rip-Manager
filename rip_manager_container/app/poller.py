@@ -156,7 +156,13 @@ async def recover_node(node, base, headers):
             if not node_client.drive_preference(node_id,intent["drive"],"enabled",True):
                 continue
             intent = await node_client.post(node,f"/recovery/{intent['id']}/claim",{})
-            await asyncio.to_thread(outage_recovery.preserve_interrupted,node_id,intent)
+            try:
+                await asyncio.to_thread(outage_recovery.preserve_interrupted,node_id,intent)
+            except (ValueError, KeyError, FileNotFoundError) as exc:
+                # Missing evidence is not a reason to lock the target forever.
+                # Do not defer a genuine temporary network or storage error.
+                await node_client.post(node,f"/recovery/{intent['id']}/defer",{"reason":str(exc)[:300]})
+                continue
             result = await node_client.post(node,f"/recovery/{intent['id']}/resume",{"archived":True})
             await asyncio.to_thread(job_history.record_started_job,node_id,intent["drive"],
                                     intent["request"],result,True)

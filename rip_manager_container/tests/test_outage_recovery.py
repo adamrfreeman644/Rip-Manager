@@ -123,3 +123,10 @@ def test_interrupted_manifest_must_match_exact_job(tmp_path,monkeypatch):
     with pytest.raises(ValueError,match="does not identify"):
         outage_recovery.preserve_interrupted("node-1",intent)
     assert (source/"film.mkv").read_bytes()==b"valuable"
+
+
+def test_stale_share_does_not_break_job_size_reporting(tmp_path):
+    node=load_node()
+    class StalePath:
+        def exists(self): raise OSError(errno.ESTALE,"stale mount")
+    assert node.directory_size(StalePath()) == 0
