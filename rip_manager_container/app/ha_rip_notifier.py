@@ -14,7 +14,7 @@ LOG = logging.getLogger(__name__)
 CONFIG = Path('/config/ha-rip-notifier.json')
 STATE = Path('/data/ha-rip-notifier-state.json')
 DB = Path('/data/rip-manager.db')
-TERMINAL = {'complete','failed','cancelled','verification_failed','interrupted','review','attention','needs_attention','verification_failed','error'}
+TERMINAL = {'queue_swap','complete','failed','cancelled','verification_failed','interrupted','review','attention','needs_attention','verification_failed','error'}
 
 
 def endpoint(value):
@@ -33,6 +33,9 @@ def snapshot(db=DB):
     with sqlite3.connect(f'file:{db}?mode=ro',uri=True,timeout=2) as c:
         rows = c.execute('SELECT manager_job_id,title,drive,state FROM jobs_history').fetchall()
         transfers = c.execute('SELECT q.id,j.title,j.drive,q.state,q.error FROM transfer_queue q JOIN jobs_history j USING(manager_job_id)').fetchall()
+        swaps=[]
+        if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='disc_queue'").fetchone():
+            swaps=c.execute("SELECT id,drive,media_json,episodes FROM disc_queue WHERE state='reserved'").fetchall()
     out = {}
     for key,title,drive,state in rows:
         out['job:'+str(key)] = (state, f'Drive {drive or "?"}: {title or "disc"} — rip {state}' + ('; awaiting transfer' if state=='complete' else ''))
@@ -41,6 +44,12 @@ def snapshot(db=DB):
             state = 'review' if 'verified' in error.casefold() and 'review' in error.casefold() else 'attention'
         detail = {'review':'verified on storage; episode identification pending','attention':'transfer requires attention','complete':'verified transfer complete; library scan follows'}.get(state,'transfer '+str(state))
         out['transfer:'+str(key)] = (state, f'{title or "disc"} (drive {drive or "?"}): {detail}')
+    for key,drive,raw,episodes in swaps:
+        item=json.loads(raw); bits=[item["title"]]
+        if item.get("season") is not None: bits.append(f"Season {item['season']}")
+        if item.get("disc") is not None: bits.append(f"Disc {item['disc']}")
+        if episodes:bits.append(f"Episodes {episodes}")
+        out["queue:"+str(key)+":"+str(drive)]=("queue_swap",f"Drive {'Ex' if drive=='EXTERNAL' else drive} ready: insert "+ " · ".join(bits)+", then confirm.")
     return out
 
 
