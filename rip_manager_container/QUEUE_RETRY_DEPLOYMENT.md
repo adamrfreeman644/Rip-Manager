@@ -6,7 +6,7 @@ The physical drive tile always represents the current disc/job when a queue assi
 
 Retry performs a fresh node drive and jobs check, confirms an idle loaded disc with the exact detected label, exact old failed/verification-failed/cancelled job and assignment, no newer job, and a compare-and-set claim before sending any remote command. A season-wide label is not evidence of a disc number: the operator explicitly confirms the disc number. A node service restart may have erased its in-memory job; the authenticated Manager can use only the exact durable, consistent terminal-history record, including original path and timestamps, with no newer job. Unknown/interrupted/uncertain records fail closed. An existing local recovery journal that disagrees with historical evidence also blocks retry.
 
-The dedicated Node retry endpoint independently rechecks the fresh filesystem label, previously recorded fingerprint when available, same target and job identity; it refuses ANY existing output folder (including a partial). It uses the normal SSD admission/monitor and creates an absent target exclusively: it never invokes replacement preparation, deletes an old failed partial, or overwrites a good file. Wait for existing partial quarantine/verified drain to finish, or inspect a retained folder if the endpoint refuses. There is no fallback to the ordinary rip endpoint. Original failed history remains recorded separately. A timeout remains an uncertain start and cannot be resubmitted.
+The dedicated Node retry endpoint independently rechecks the fresh filesystem label, previously recorded fingerprint when available, same target and job identity; checks actual optical processes to reject the target drive or untracked ambiguous activity (explicit other physical drives may continue); it refuses ANY existing output folder (including a partial). It uses the normal SSD admission/monitor and creates an absent target exclusively: it never invokes replacement preparation, deletes an old failed partial, or overwrites a good file. Wait for existing partial quarantine/verified drain to finish, or inspect a retained folder if the endpoint refuses. There is no fallback to the ordinary rip endpoint. Original failed history remains recorded separately. A timeout remains an uncertain start and cannot be resubmitted.
 
 ## Deployment files
 
@@ -27,9 +27,9 @@ The last two files change only asset versions to prevent stale Android/PWA JavaS
 
 For the existing SSD-guarded Node, use **one** of the two zero-context unified patches against a copy of the exact input, with `patch --dry-run <file> <patch>`, then apply, compile, and verify SHA-256. Do not replace the deployed Node with the generic bundled API.
 
-- Existing staged recovery variant SHA-256 `49f6fce94d80ed8f1f979fdd25e9bac73f4864e8a397795843d4bf7f9e50e756`: use `node/queue-retry-staged-node.patch` SHA-256 `801fd00e4fe4b3bfce4519f60e73f2a003601ce60701fc2f742109c05231d014`.
-- Existing original SSD-guarded live variant SHA-256 `60875e2edbc4d0438b17f0727b22b28fe5baf873f53743d97e8d6cf2e8552edb`: use `node/queue-retry-full-node.patch` SHA-256 `abc3a36a8198855d289b2097d74b76e7cc175a266b82b7890a2d124cf14090bb`. It includes the previously staged outage recovery.
-- Expected resulting guarded Node SHA-256: `242f8a000d8c47d519d39382f46e6c1d5186bb3f78aa106e39b7428db4f16b6a`. Existing guard/quarantine modules are unchanged.
+- Existing staged recovery variant SHA-256 `49f6fce94d80ed8f1f979fdd25e9bac73f4864e8a397795843d4bf7f9e50e756`: use `node/queue-retry-staged-node.patch` SHA-256 `f38d4f5f4f026ec6fb4ff272df51f87f2b69d86a024b14552f19f9cd553c1830`.
+- Existing original SSD-guarded live variant SHA-256 `60875e2edbc4d0438b17f0727b22b28fe5baf873f53743d97e8d6cf2e8552edb`: use `node/queue-retry-full-node.patch` SHA-256 `817b8c858454d5041a9b4808c8be3f061e7d6d54a4c55917713af1c1828dd63f`. It includes the previously staged outage recovery.
+- Expected resulting guarded Node SHA-256: `19ebc52e8c13dbc74b80edf9cfe7a0d7e4d8b7d867f0e951bdb15e03f87905b4`. Existing guard/quarantine modules are unchanged.
 
 ## Maintenance sequence
 
@@ -43,7 +43,7 @@ For the existing SSD-guarded Node, use **one** of the two zero-context unified p
 
 ## Tests
 
-Python: 323/323 full suite with warnings treated as errors, new migration fixture passed separately; 33/33 focused tests with the exact reconstructed guarded Node, including memory loss after service restart. JavaScript syntax and independent drive visibility contracts passed. Real phone/desktop Chromium fixtures are included for both UI surfaces. The cloud machine's Chromium launcher was missing its binary and official headless browser download was blocked (HTTP 403), so branch-only GitHub Actions checks are configured to execute the browser fixtures (including an independent browser-only job). No live optical, power-outage or physical phone test is claimed.
+Python: **325/325** final full suite with warnings treated as errors; **35/35** focused tests with the exact reconstructed guarded Node, including memory loss after service restart, existing target preservation, orphan optical process refusal and allowance for an explicitly different physical drive. Both patches were independently dry-run, applied to exact replicas and SHA-matched to the resulting guarded Node. JavaScript syntax and independent drive visibility contracts passed. Both real phone/desktop Chromium fixture suites passed on [GitHub Actions](https://github.com/adamrfreeman644/Rip-Manager/actions/runs/53055915131) at the preceding commit with identical Manager/UI source. The final Node-only change does not change the Manager or UI hashes. No live optical, power-outage or physical phone test is claimed.
 
 
 Other branch changes are test fixtures (`tests/test_disc_queue.py`, `test_queue_node_retry.py`, both queue browser fixture files), the staged source patches/documentation, the generic bundled Node and branch-specific CI. None of those test/CI files need deployment to the live Manager.

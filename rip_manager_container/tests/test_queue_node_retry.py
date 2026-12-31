@@ -1,4 +1,5 @@
 import pytest,time,json
+from types import SimpleNamespace
 from fastapi import HTTPException
 from test_node_verification import load_node
 
@@ -21,6 +22,7 @@ def prepared_node(tmp_path,monkeypatch):
     monkeypatch.setattr(node,"ensure_makemkv_settings",lambda:None)
     monkeypatch.setattr(node.shutil,"which",lambda name:"/usr/bin/"+name)
     monkeypatch.setattr(node,"save_recovery_intent",lambda *a:None)
+    monkeypatch.setattr(node.psutil,"process_iter",lambda *a:[])
     req=node.RipRequest(title="Prison Break",year=2005,media_type="tv",season=3,disc=3)
     target=root/node.build_output_name(req)
     old=node.Job("A",target,[],req);old.state="failed";old.started_at=time.time()-60;old.finished_at=time.time()-1
@@ -95,3 +97,19 @@ def test_history_fallback_refuses_interrupted_journal_existing_target_or_unknown
     with pytest.raises(HTTPException,match="wait for verified partial-file archival"):node.retry_queued("A",historical,authorization=None)
     assert (target/"partial.mkv").read_bytes()==b"original"
     assert not launched
+
+
+def test_retry_refuses_orphan_optical_process_but_not_other_drive(prepared_node,monkeypatch):
+    node,old,target,req,launched=prepared_node
+    historical=historical_request(node,old,req)
+    node.jobs.clear()
+    def proc(pid,args):return SimpleNamespace(info={"pid":pid,"name":"makemkvcon","cmdline":args},parents=lambda:[])
+    monkeypatch.setattr(node.psutil,"process_iter",lambda *a:[proc(999,["makemkvcon","mkv","dev:/dev/sr0"])])
+    with pytest.raises(HTTPException,match="active or untracked"):
+        node.retry_queued("A",historical,authorization=None)
+    monkeypatch.setattr(node.psutil,"process_iter",lambda *a:[proc(999,["makemkvcon","mkv","disc:0"])])
+    with pytest.raises(HTTPException,match="active or untracked"):
+        node.retry_queued("A",historical,authorization=None)
+    monkeypatch.setattr(node.psutil,"process_iter",lambda *a:[proc(999,["makemkvcon","mkv","dev:/dev/sr1"])])
+    assert node.retry_queued("A",historical,authorization=None)["ok"]
+    assert len(launched)==1

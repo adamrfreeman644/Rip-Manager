@@ -150,7 +150,7 @@
 @@ -1662,0 +1783,2 @@
 +        if getattr(job,"mount_guard",None):
 +            job.mount_guard.close()
-@@ -2117,0 +2240,91 @@
+@@ -2117,0 +2240,121 @@
 +    return _start_rip(drive_name, req)
 +
 +
@@ -217,6 +217,36 @@
 +    return fingerprint
 +
 +
++def _queue_retry_process_busy(raw_device):
++    """Fail closed on orphan/ambiguous optical activity after a service restart."""
++    tracked={j.process.pid for j in jobs.values()
++             if j.process is not None and j.process.poll() is None}
++    optical={"makemkvcon","makemkvcon64","abcde","cdparanoia","icedax","cdda2wav"}
++    try:
++        for process in psutil.process_iter(["pid","name","cmdline"]):
++            info=process.info
++            if info.get("name") not in optical:
++                continue
++            cmdline=info.get("cmdline") or []
++            devices=set(re.findall(r"/dev/sr[0-9]+", " ".join(map(str,cmdline))))
++            if raw_device in devices:
++                return True
++            if devices:
++                continue  # explicit different physical drive
++            if info.get("pid") in tracked:
++                continue
++            try:
++                if any(parent.pid in tracked for parent in process.parents()):
++                    continue
++            except psutil.NoSuchProcess:
++                continue
++            # An optical process without a known mapping cannot be proved idle.
++            return True
++    except (psutil.Error,OSError) as exc:
++        raise HTTPException(409,detail=f"Cannot confirm optical process status: {exc}") from exc
++    return False
++
++
 +def _fresh_retry_label(device):
 +    # Low-level probe avoids relying on a cached filesystem label; a season
 +    # label may cover several discs, so explicit human confirmation is required.
@@ -242,18 +272,18 @@
 +
 +
 +def _start_rip(drive_name, req, recovery_intent=None, queue_retry=None):
-@@ -2150,0 +2364 @@
+@@ -2150,0 +2394 @@
 +        check_storage()
-@@ -2152 +2366 @@
+@@ -2152 +2396 @@
 -    except OSError as exc:
 +    except (OSError, ValueError, subprocess.SubprocessError) as exc:
-@@ -2155,0 +2370,5 @@
+@@ -2155,0 +2400,5 @@
 +    if queue_retry is not None:
 +        with lock:
 +            _validate_queue_retry(name,queue_retry,output_dir)
 +        if _fresh_retry_label(device).casefold()!=queue_retry.confirmed_label.strip().casefold():
 +            raise HTTPException(409,detail="Disc label changed since confirmation")
-@@ -2183,0 +2403,7 @@
+@@ -2183,0 +2433,7 @@
 +    job.output_key = output_key
 +    job.recovery_fingerprint = None
 +    if EXPECTED_SHARE and media_type in {"movie","tv"}:
@@ -261,7 +291,7 @@
 +            job.recovery_fingerprint = disc_fingerprint(device)
 +        except (OSError, ValueError, subprocess.SubprocessError):
 +            pass
-@@ -2200,0 +2427,35 @@
+@@ -2200,0 +2457,37 @@
 +        for intent_path in RECOVERY_DIR.glob("*.json"):
 +            try:
 +                pending = json.loads(intent_path.read_text())
@@ -272,6 +302,8 @@
 +                raise HTTPException(status_code=409, detail="Target is reserved for interrupted-rip recovery")
 +        if queue_retry is not None:
 +            prior=_validate_queue_retry(name,queue_retry,output_dir)
++            if _queue_retry_process_busy(raw_device):
++                raise HTTPException(409,detail="An active or untracked optical process may be using this drive")
 +            if prior and job.recovery_fingerprint!=prior:
 +                raise HTTPException(409,detail="Disc fingerprint differs from previous failed rip")
 +            job.recovery_retry=True  # no replacement, even for a manual retry
@@ -297,7 +329,7 @@
 +            if getattr(job,"mount_guard",None):
 +                job.mount_guard.close()
 +            raise HTTPException(status_code=503, detail=f"Could not journal rip assignment: {exc}") from exc
-@@ -2218,0 +2480,91 @@
+@@ -2218,0 +2512,91 @@
 +
 +
 +class RecoveryAck(BaseModel):

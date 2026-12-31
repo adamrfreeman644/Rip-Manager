@@ -2256,6 +2256,36 @@ def _validate_queue_retry(name, retry, output):
     return fingerprint
 
 
+def _queue_retry_process_busy(raw_device):
+    """Fail closed on orphan/ambiguous optical activity after a service restart."""
+    tracked={j.process.pid for j in jobs.values()
+             if j.process is not None and j.process.poll() is None}
+    optical={"makemkvcon","makemkvcon64","abcde","cdparanoia","icedax","cdda2wav"}
+    try:
+        for process in psutil.process_iter(["pid","name","cmdline"]):
+            info=process.info
+            if info.get("name") not in optical:
+                continue
+            cmdline=info.get("cmdline") or []
+            devices=set(re.findall(r"/dev/sr[0-9]+", " ".join(map(str,cmdline))))
+            if raw_device in devices:
+                return True
+            if devices:
+                continue  # explicit different physical drive
+            if info.get("pid") in tracked:
+                continue
+            try:
+                if any(parent.pid in tracked for parent in process.parents()):
+                    continue
+            except psutil.NoSuchProcess:
+                continue
+            # An optical process without a known mapping cannot be proved idle.
+            return True
+    except (psutil.Error,OSError) as exc:
+        raise HTTPException(409,detail=f"Cannot confirm optical process status: {exc}") from exc
+    return False
+
+
 def _fresh_retry_label(device):
     # Low-level probe avoids relying on a cached filesystem label; a season
     # label may cover several discs, so explicit human confirmation is required.
@@ -2385,6 +2415,8 @@ def _start_rip(drive_name, req, recovery_intent=None, queue_retry=None):
                 raise HTTPException(status_code=409, detail="Target is reserved for interrupted-rip recovery")
         if queue_retry is not None:
             prior=_validate_queue_retry(name,queue_retry,output_dir)
+            if _queue_retry_process_busy(raw_device):
+                raise HTTPException(409,detail="An active or untracked optical process may be using this drive")
             if prior and job.recovery_fingerprint!=prior:
                 raise HTTPException(409,detail="Disc fingerprint differs from previous failed rip")
             job.recovery_retry=True  # no replacement, even for a manual retry
