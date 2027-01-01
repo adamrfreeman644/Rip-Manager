@@ -73,7 +73,7 @@
 .rip-queue .badge{display:inline-block;padding:3px 7px;background:var(--notice);border-radius:6px;color:var(--muted);font-size:11px;font-weight:600;text-transform:uppercase}
 .rip-queue .queue-item.failed,.rip-queue .queue-item.attention{border-left:3px solid var(--bad);padding-left:10px}
 .rip-queue .actions{display:flex;flex-direction:column;gap:6px;min-width:118px}
-.rip-queue details>summary{padding:0 0 2px}
+.rip-queue details:not(.rip-help):not(.rip-workflow-section)>summary{padding:0 0 2px}
 .rip-progress #status{margin-top:0}
 .rip-progress #stages details{padding:0;margin:0 0 8px;overflow:hidden}
 .rip-progress #stages summary{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:54px;padding:12px 16px;list-style:none}
@@ -101,3 +101,6 @@
  .rip-ai .rip-workflow-section button{width:100%;margin:6px 0 4px}
  .rip-assistant #chat{height:min(30dvh,260px)}
 }
+
+/* Compact headings and matching disclosure cards keep the overview readable. */
+.rip-page-head{margin-bottom:12px}.rip-page .rip-page-head p{margin:5px 0 0;font-size:12px}.rip-progress #stages summary{min-height:50px;padding:9px 16px}.rip-progress .count{line-height:1.15}.rip-progress #stages details{margin-bottom:7px}.rip-page .rip-help>summary{font-size:13px;color:var(--muted)}.rip-page .rip-section-content>p:last-child{margin-bottom:0}

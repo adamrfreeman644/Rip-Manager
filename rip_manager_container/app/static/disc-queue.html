@@ -6,7 +6,7 @@
   <link rel="icon" type="image/png" sizes="16x16" href="/static/icons/favicon-16x16.png?v=0.10.6">
   <link rel="apple-touch-icon" sizes="512x512" href="/static/icons/remote-ripper-512.png?v=0.10.6">
 
-<link rel="stylesheet" href="/static/rip-shell.css?v=20270101-1"></head><body class="rip-secondary"><div class="app rip-standalone"><header class="v02-header"><a class="v02-brand shell-brand" href="/" aria-label="Rip Manager dashboard">
+<link rel="stylesheet" href="/static/rip-shell.css?v=20270101-2"></head><body class="rip-secondary"><div class="app rip-standalone"><header class="v02-header"><a class="v02-brand shell-brand" href="/" aria-label="Rip Manager dashboard">
       <div class="v02-brand-icon-wrap" aria-hidden="true">
         <img class="v02-brand-icon v02-brand-icon-light" src="/static/icons/remote-ripper-header-light.png?v=0.10.6" alt="">
         <img class="v02-brand-icon v02-brand-icon-dark" src="/static/icons/remote-ripper-header-dark.png?v=0.10.6" alt="">
@@ -25,27 +25,27 @@
 <a class="nav-item" href="/library" data-shell-route="library"><span>Library</span><span aria-hidden="true">⌕</span></a>
 <a class="nav-item hidden" href="/disc-queue" data-shell-route="disc-queue"><span>Disc Queue</span><span aria-hidden="true">☷</span></a>
 <div class="mobile-nav-divider" aria-hidden="true"></div>
-<details class="nav-group" data-nav-group="workflow"><summary><span>Media workflow</span><span class="nav-chevron" aria-hidden="true">›</span></summary><div class="nav-children"><a class="nav-item" href="/mover" data-shell-route="mover"><span>Mover</span><span aria-hidden="true">⇄</span></a>
+<details class="nav-group" name="rip-menu-groups" data-nav-group="workflow"><summary><span>Media workflow</span><span class="nav-chevron" aria-hidden="true">›</span></summary><div class="nav-children"><a class="nav-item" href="/mover" data-shell-route="mover"><span>Mover</span><span aria-hidden="true">⇄</span></a>
 <a class="nav-item" href="/local-ai" data-shell-route="local-ai"><span>AI Organisation</span><span aria-hidden="true">✦</span></a>
 <a class="nav-item" href="/downloads" data-shell-route="downloads"><span>Downloads</span><span aria-hidden="true">↓</span></a></div></details>
-<details class="nav-group" data-nav-group="tools"><summary><span>Tools</span><span class="nav-chevron" aria-hidden="true">›</span></summary><div class="nav-children"><a class="nav-item" href="/assistant" data-shell-route="assistant"><span>Rip Assistant</span><span aria-hidden="true">◉</span></a>
+<details class="nav-group" name="rip-menu-groups" data-nav-group="tools"><summary><span>Tools</span><span class="nav-chevron" aria-hidden="true">›</span></summary><div class="nav-children"><a class="nav-item" href="/assistant" data-shell-route="assistant"><span>Rip Assistant</span><span aria-hidden="true">◉</span></a>
 <a class="nav-item" href="/stats" data-shell-route="stats"><span>Stats</span><span aria-hidden="true">ϟ</span></a></div></details>
 <div class="mobile-nav-divider" aria-hidden="true"></div>
 <a class="nav-item" href="/preferences" data-shell-route="settings"><span>Settings</span><span aria-hidden="true">⚙</span></a>
 </nav></div></div></header><div class="mobile-nav-backdrop hidden" id="mobileNavBackdrop" aria-hidden="true"></div><main class="rip-page rip-queue">
 <div class="rip-page-head"><div><h2>Disc Queue</h2><p>Prepare discs for the next ripping batch.</p></div><div class="small rip-badge" id="queueState" aria-live="polite"></div></div>
-<p class="rip-intro">Prepare the whole stack in advance. Open an unassigned drive and tap Load next disc to fill its normal assignment form. Check the details, then use the usual Start rip or Wait for disc. The queue never controls a drive.</p>
+<details class="rip-help"><summary>How the queue works</summary><div class="rip-section-content"><p>Prepare the whole stack in advance. Open an unassigned drive and tap Load next disc to fill its normal assignment form. Check the details, then use the usual Start rip or Wait for disc. The queue never controls a drive.</p></div></details>
 <div id="message" role="status" aria-live="polite"></div>
 <section><h2>Disc stack</h2><p id="counts">Loading…</p><div id="assignments"></div><div class="pagination"><button id="prev" disabled>Previous</button><span id="page"></span><button id="next" disabled>Next</button></div></section>
-<details open><summary>Add a disc or an entire season</summary><form id="add">
+<details class="rip-workflow-section" open><summary>Add a disc or an entire season<span class="rip-chevron" aria-hidden="true">›</span></summary><div class="rip-section-content"><form id="add">
 <label>Title<input id="title" required maxlength="160" placeholder="Prison Break"></label>
 <div class="row"><label>Release / series year<input id="year" type="number" min="1880" max="2200" required placeholder="2005"></label><label>Type<select id="type"><option value="tv">TV / Box Set</option><option value="movie">Movie</option><option value="music">Music CD</option><option value="audiobook">Audiobook CD</option></select></label></div>
 <div class="row"><label>Season<input id="season" type="number" min="0" max="999" value="1"></label><label>Disc(s)<input id="discs" placeholder="1-6 or 1,3,4" value="1"></label></div>
 <div class="row"><label>Barcode (optional)<input id="barcode" autocomplete="off" maxlength="64"></label><label>Episodes (single disc, optional)<input id="episodes" maxlength="160" placeholder="9–12"></label></div>
 <label>Exact disc label (single disc, optional)<input id="expected" maxlength="160" placeholder="Printed volume label, if known"></label>
 <div class="row"><label>Artist / author (optional)<input id="creator" maxlength="160"></label><label>Narrator (optional)<input id="narrator" maxlength="160"></label></div>
-<button class="primary full" type="submit">Add to stack</button></form></details>
-<details><summary>Bulk add multiple series / seasons</summary>
+<button class="primary full" type="submit">Add to stack</button></form></div></details>
+<details class="rip-workflow-section"><summary>Bulk add multiple series / seasons<span class="rip-chevron" aria-hidden="true">›</span></summary><div class="rip-section-content">
 <p class="small">One row per disc or range. Paste tab-separated rows from a spreadsheet, or use | separators. Required: title, year, type, season, discs. Optional: episodes, barcode, exact label, artist/author, narrator. Episode and label fields are for a single disc only. Up to 500 per batch, with no fixed total queue limit.</p>
-<textarea id="bulk" rows="6" placeholder="Prison Break | 2005 | tv | 3 | 3-4&#10;House M.D. | 2004 | tv | 1 | 5-6"></textarea><button id="bulkAdd" class="primary full">Add rows to queue</button></details>
+<textarea id="bulk" rows="6" placeholder="Prison Break | 2005 | tv | 3 | 3-4&#10;House M.D. | 2004 | tv | 1 | 5-6"></textarea><button id="bulkAdd" class="primary full">Add rows to queue</button></div></details>
 </main></div><script src="/static/rip-shell.js?v=20270101-1"></script><script src="/static/disc-queue.js?v=settings-20270101"></script></body></html>
