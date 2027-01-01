@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict');const {classify}=require('../app/static/progress_view.js');
+const d={title:'Prison Break',year:2005,media_type:'tv',season:4,disc:1,node_id:'wyse',manager_job_id:'1',state:'complete',started_at:1};
+const t={...d,id:1,state:'complete',error:'Verified TV disc held in Intake/Review; episode numbering needs review',ai_state:'review_ready'};
+const queue={state:'loaded',media:d};
+assert.equal(classify([d],[t],[],[queue]).naming.length,1);
+assert.equal(classify([d],[t],[],[queue]).assigned.length,0);
+assert.equal(classify([{...d,state:'ripping'}],[],[],[]).ripping.length,1);
+assert.equal(classify([{...d,state:'verifying'}],[],[],[]).verifying.length,1);
+assert.equal(classify([d],[{...t,error:null}],[],[]).finished.length,1);
+assert.equal(classify([d],[{...t,state:'failed'}],[],[]).attention.length,1);
+assert.equal(classify([d],[{...t,state:'copying'}],[],[]).moving.length,1);
+assert.equal(classify([],[{...t,manager_job_id:'old',destination_dir:'/review/Season 4/Disk 1'}],[],[]).naming.length,1);
+assert.equal(classify([] ,[],[],[{...queue,state:'queued'}]).queued.length,1);
+assert.equal(classify([{...d,node_id:'simulator'}],[],[],[]).finished.length,0);
+console.log('Disc progress checks passed');
