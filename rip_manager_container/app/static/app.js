@@ -1348,6 +1348,7 @@ function drawer(title, html) {
 
 async function openSettings(push=true,isCurrent=()=>true) {
   if(!$("#overlay").classList.contains("hidden"))return;
+  void refreshDiscQueuePreference();
   try {
     const settings=await api("/settings");if(!isCurrent())return;State.settings=settings;
     State.draft = structuredClone(State.settings);
@@ -1892,6 +1893,51 @@ async function loadDriveMapping(nodeId=null) {
   box.querySelectorAll("[data-map-refresh]").forEach(btn => btn.onclick = loadDriveMapping);
 }
 
+// Queue preference is independent of the ordinary rip and settings workflows.
+let discQueueEnabled = null, discQueueChanging = false, discQueueRead = 0;
+function renderDiscQueuePreference() {
+  const menu = document.querySelector('[data-mobile-action="disc-queue"]');
+  if (menu) menu.classList.toggle("hidden", discQueueEnabled !== true);
+  const setting = document.querySelector('[data-settings-action="toggle-disc-queue"]');
+  if (setting) {
+    setToggle(setting, discQueueEnabled === true);
+    setting.disabled = discQueueChanging || discQueueEnabled === null;
+  }
+  if (discQueueEnabled === false && State.intake) {
+    State.intake.queueAvailable = false;
+    updateQueueLoadButton();
+  }
+}
+async function refreshDiscQueuePreference() {
+  if (discQueueChanging) return;
+  const epoch = ++discQueueRead;
+  try {
+    const state = await api("/disc-queue/api?limit=1");
+    if (epoch !== discQueueRead || discQueueChanging) return;
+    if (typeof state.enabled !== "boolean") throw Error("Queue unavailable");
+    discQueueEnabled = state.enabled;
+  } catch (_) {
+    if (epoch !== discQueueRead || discQueueChanging) return;
+    discQueueEnabled = null;
+  }
+  renderDiscQueuePreference();
+}
+async function changeDiscQueuePreference() {
+  if (discQueueChanging || discQueueEnabled === null) return;
+  discQueueChanging = true;
+  ++discQueueRead;
+  const previous = discQueueEnabled;
+  renderDiscQueuePreference();
+  try {
+    const state = await api("/disc-queue/api/enabled", {method:"PUT",
+      body:JSON.stringify({enabled:!previous})});
+    if (typeof state.enabled !== "boolean") throw Error("Queue unavailable");
+    discQueueEnabled = state.enabled;
+    toast(state.enabled ? "Disc Queue enabled" : "Disc Queue hidden; your stack is saved");
+  } catch (error) { toast(error.message); }
+  finally { discQueueChanging = false; renderDiscQueuePreference(); void refreshDiscQueuePreference(); }
+}
+
 function rippingPage() {
   const soundsOn=Boolean(State.draft.sounds);
   const providers=[
@@ -1907,6 +1953,9 @@ function rippingPage() {
       <div class="field"><label>Minimum video title length (minutes)</label><input type="number" min="0" max="120" value="${State.draft.minimum_video_minutes??2}" data-setting-input="minimum_video_minutes"></div>
       ${toggleRow("Prefer English audio","Prefer English-language audio tracks",State.draft.prefer_english_audio,`data-toggle-key="prefer_english_audio"`)}
       ${toggleRow("Prefer English subtitles","Prefer English subtitle tracks",State.draft.prefer_english_subtitles,`data-toggle-key="prefer_english_subtitles"`)}
+    </div>
+    <div class="settings-group"><h3>Disc Queue</h3>
+      ${toggleRow("Enable Disc Queue","Show the queue in the menu and Load next disc on empty drives. Applies immediately; switching off keeps the stack.",discQueueEnabled === true,`data-settings-action="toggle-disc-queue" ${discQueueChanging || discQueueEnabled === null ? "disabled" : ""}`)}
     </div>
     <div class="settings-group">${groupHeading("Metadata sources","metadata-providers")}
       <div class="provider-list">${providers.map(([id,type,name,desc,on])=>`<button class="provider-card" type="button" data-provider-page="${id}"><span><strong>${esc(type)}</strong><small>${esc(name)} · ${esc(desc)}</small></span><span class="provider-status ${on?"ok":"off"}">${on?"ENABLED":"OFF"}</span><span>›</span></button>`).join("")}</div>
@@ -2615,6 +2664,7 @@ async function refresh(announce = false) {
     State.jobs = jobs || [];
     State.stats = stats || [];
     State.refreshedAt = Date.now() / 1000;
+    if (discQueueEnabled === null) void refreshDiscQueuePreference();
 
     const connectionNodes = State.nodes.filter((node) => node.enabled && node.id !== "simulator");
     const online = connectionNodes.filter((node) => node.online).length;
@@ -2766,6 +2816,7 @@ const mobileNavMenu = $("#mobileNavMenu");
 const mobileNavBackdrop = $("#mobileNavBackdrop");
 
 function setMobileNav(open) {
+  if (open) void refreshDiscQueuePreference();
   mobileNavMenu.classList.toggle("hidden", !open);
   mobileNavBackdrop.classList.toggle("hidden", !open);
   mobileNavToggle.setAttribute("aria-expanded", String(open));
@@ -2834,6 +2885,7 @@ $("#settingsContent").addEventListener("click", (event) => {
     case "back": settingsBack(); return;
     case "cancel": cancelSettings(); return;
     case "save": saveSettings(); return;
+    case "toggle-disc-queue": void changeDiscQueuePreference(); return;
     case "lock": lockNow(); return;
     case "test-node-ssh": testNodeSsh(); return;
     case "test-existing-node": testExistingNode(); return;
