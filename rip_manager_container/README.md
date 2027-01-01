@@ -1,4 +1,4 @@
-# Rip Manager container — current release 0.25.37
+# Rip Manager container — current release 1.0.0
 
 Bundled Rip Node API: v0.2.12
 

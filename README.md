@@ -1,10 +1,14 @@
-# Rip Manager v0.25.37
+# Rip Manager v1.0.0
 
 Remote controller for Rip Manager and its Rip Nodes.
 
-## Current release — 0.25.37
+## Current release — 1.0.0
 
-The root [`VERSION`](VERSION), runtime configuration and [`release.json`](release.json) agree on 0.25.37. The bundled Rip Node API remains 0.2.12. Highlights since 0.25.27:
+The root [`VERSION`](VERSION), runtime configuration and [`release.json`](release.json) agree on 1.0.0. The bundled Rip Node API remains 0.2.12. Highlights in this release:
+
+- All pages share the existing Rip Manager style, theme and navigation. The menu groups secondary pages into Media workflow and Tools.
+- Disc Progress shows live stage counts and expands into all recorded matching discs; verified transfer completion is separate from Jellyfin indexing.
+- Optional manual Disc Queue provides an independent stack and fills the standard intake form without starting a drive.
 
 - Physical List provides a scanner-first inventory separate from verified rips, with editable records, barcode/title lookup, shared-UPC review and reversible To rip status.
 - Hourly read-only Jellyfin catalogue reconciliation removes confirmed equivalent copies from the To rip queue without removing inventory records; uncertain titles, TV sets, editions and quality remain visible.
@@ -16,7 +20,7 @@ See [LOCAL_AI.md](LOCAL_AI.md) for the current AI workflow and the [releases](ht
 
 ## Physical media archive and automatic mover
 
-Open **Media** in the Manager header or **Physical media** in the mobile menu.
+Open **Menu → Library** for the physical list and archive; **Menu → Media workflow → Mover** for transfers.
 Physical Media and Mover are full application pages at `/physical-media` and
 `/mover`. Both retain the normal Rip Manager header and support browser Back and
 Forward navigation. Selecting the Rip Manager logo performs a forced asset

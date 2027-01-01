@@ -1,7 +1,9 @@
 {
-  "version": "0.25.37",
+  "version": "1.0.0",
   "notes": [
-    "Import locally matched personal-use IMDb release years after preview; only missing years are filled and ambiguity remains a suggestion. Source attribution shown on records.",
-    "Show persisted OMDb progress after refreshing the physical list."
+    "Unified Rip Manager app appearance, shared header, theme and grouped navigation across all pages.",
+    "Disc Progress shows live, expandable per-stage lists and title search; distinguishes verified transfers from naming and review.",
+    "Optional manual Disc Queue has a dedicated page and only hands the next disc's details into the normal assignment form.",
+    "Idle-safe SSD intake and outage recovery remain unchanged. No ripping, queue, mover, AI or library operations were altered by the presentation release."
   ]
 }
