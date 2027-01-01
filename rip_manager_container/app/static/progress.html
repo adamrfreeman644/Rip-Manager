@@ -36,8 +36,8 @@
 <div class="rip-page-head"><div><h2>Disc Progress</h2><p>Live processing stages.</p></div><button id="refresh" type="button" class="rip-compact">Refresh</button></div>
 <p id="status" role="status" aria-live="polite">Loading disc stages…</p>
 <label for="search" hidden>Find a title</label><input id="search" type="search" placeholder="Find a title, season or disc" autocomplete="off">
-<div id="stages"></div><p class="foot">One entry per recorded title, season and disc; latest actual rip takes priority over old queue entries. Simulator jobs are excluded. Finished confirms the transfer, not Jellyfin indexing.</p>
-</main></div><script src="/static/rip-shell.js?v=20270101-1"></script><script src="/static/progress_view.js?v=20270101-1"></script><script>
+<div id="stages"></div><p class="foot">One entry per recorded title, season and disc; latest actual rip takes priority over old queue entries. Simulator jobs are excluded. Finished means a verified transfer or independently confirmed library coverage; open an entry for details.</p>
+</main></div><script src="/static/rip-shell.js?v=20270101-1"></script><script src="/static/progress_view.js?v=20270101-3"></script><script>
 'use strict';
 const q=id=>document.getElementById(id),el=(tag,t,cl)=>{const e=document.createElement(tag);if(t!=null)e.textContent=t;if(cl)e.className=cl;return e};
 let snapshot=null,busy=false,queueEnabled=false;

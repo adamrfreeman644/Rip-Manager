@@ -9,7 +9,7 @@ const stages=[
  ['moving','Moving to array','Copying, checking or publishing files','/mover'],
  ['naming','Naming & organising','Verified files awaiting AI or episode review','/local-ai'],
  ['attention','Needs attention','A rip, transfer or review needs help','/mover'],
- ['finished','Finished','Verified transfer complete; Jellyfin indexing is separate','/mover'],
+ ['finished','Finished','Verified transfer or independently confirmed library coverage','/mover'],
  ['skipped','Skipped','Removed from the active disc queue','/disc-queue']
 ];
 const text=v=>String(v??'').trim();
@@ -35,7 +35,16 @@ function fromJob(j,t){
      return display(j,'finished','Transfer verified · '+(t.files_copied??0)+' files');
    }
  }
- if(s==='complete')return display(j,'waiting','Rip complete; no verified mover record yet');
+ if(s==='complete'){
+   // A local coverage audit is separate from rip and mover verification.
+   const audit=j.verification?.library_audit;
+   if(audit?.source==='local-library-audit'&&audit.checked_at&&typeof audit.detail==='string'){
+     const stagesByStatus={library_present:'finished',stored_unorganised:'naming',missing_or_partial:'attention',source_waiting:'waiting'};
+     const stage=stagesByStatus[audit.status];
+     if(stage)return display(j,stage,audit.detail);
+   }
+   return display(j,'waiting','Rip complete; no verified mover record yet');
+ }
  return display(j,'attention',text(j.last_message)||'Rip '+(s||'status unknown'));
 }
 function classify(jobs,transfers,pending,queue){
