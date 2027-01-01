@@ -1349,3 +1349,38 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .drive-queue-tile{display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0;min-width:0;gap:4px}
 .drive-queue-tile>.drive{height:100%;width:100%;min-height:0;min-width:0}
 .drive-queue-button{width:100%;min-height:32px;padding:6px 8px;border-radius:8px;font-size:clamp(10px,2.5vw,13px);font-weight:700;line-height:1.15;white-space:normal;touch-action:manipulation}
+
+/* Selected B: compact drive/queue sheets. Scoped to these two popup types. */
+#genericModal.drive-sheet{background:rgba(0,0,0,.58)}
+#genericModal.drive-sheet>.modal{width:min(480px,100%);padding:20px!important;border-radius:24px!important;scrollbar-gutter:auto;overflow:auto;overscroll-behavior:contain;box-shadow:0 18px 65px #0005}
+#genericModal.drive-sheet .modal-head{align-items:center;gap:10px;margin-bottom:14px;padding-bottom:10px;border-bottom:0}
+#genericModal.drive-sheet .modal-title{font-size:1.12rem;font-weight:850}
+#genericModal.drive-sheet .modal-head .close-btn{min-height:40px;padding:8px 13px;border-radius:999px;background:var(--panel2);border:0}
+#genericModal.drive-sheet .sheet-overview{display:grid;gap:8px;min-width:0}
+#genericModal.drive-sheet .sheet-status{justify-self:start;padding:6px 10px;border-radius:99px;background:var(--panel2);color:var(--text);font-size:.78rem;font-weight:800;line-height:1.1}
+#genericModal.drive-sheet .sheet-status[data-tone="error"]{background:color-mix(in srgb,var(--bad) 15%,var(--panel));color:var(--bad)}
+#genericModal.drive-sheet .sheet-status[data-tone="complete"]{background:color-mix(in srgb,var(--ok) 15%,var(--panel));color:var(--ok)}
+#genericModal.drive-sheet .sheet-status[data-tone="ripping"],#genericModal.drive-sheet .sheet-status[data-tone="waiting"]{background:color-mix(in srgb,var(--warn) 16%,var(--panel));color:var(--warn)}
+#genericModal.drive-sheet .sheet-caption{font-size:.74rem;letter-spacing:.035em;color:var(--muted);font-weight:700}
+#genericModal.drive-sheet .sheet-title{font-size:clamp(1.25rem,5vw,1.65rem);line-height:1.19;margin:0;font-weight:850;overflow-wrap:anywhere}
+#genericModal.drive-sheet .sheet-subtitle{font-size:.9rem;color:var(--muted)}
+#genericModal.drive-sheet .sheet-disc-label{display:grid;gap:3px;min-width:0;padding:10px 12px;background:var(--notice);border-radius:12px;font-size:.85rem}
+#genericModal.drive-sheet .sheet-disc-label span{color:var(--muted);font-size:.72rem}
+#genericModal.drive-sheet .sheet-disc-label strong{overflow-wrap:anywhere}
+#genericModal.drive-sheet .sheet-attention{background:color-mix(in srgb,var(--bad) 10%,var(--panel));border:1px solid color-mix(in srgb,var(--bad) 45%,var(--line));color:var(--text);padding:10px 12px;border-radius:12px;font-size:.85rem;line-height:1.35;overflow-wrap:anywhere}
+#genericModal.drive-sheet .sheet-hint{color:var(--muted);font-size:.84rem;line-height:1.4;margin:2px 0}
+#genericModal.drive-sheet .drive-popup-actions{gap:9px!important;margin-top:16px!important}
+#genericModal.drive-sheet .drive-popup-btn{min-height:46px!important;border-radius:14px!important;line-height:1.2!important;text-align:center;text-decoration:none}
+#genericModal.drive-sheet .popup-primary{min-height:54px!important;font-size:1rem!important}
+#genericModal.drive-sheet .popup-secondary-actions:empty{display:none!important}
+#genericModal.drive-sheet .popup-secondary-actions .drive-popup-btn:only-child{grid-column:1/-1}
+#genericModal.drive-sheet .sheet-details{margin-top:16px;border-top:1px solid var(--line);padding-top:4px}
+#genericModal.drive-sheet .sheet-details summary{min-height:44px;cursor:pointer;color:var(--muted);font-weight:700;font-size:.86rem;display:flex;align-items:center;justify-content:space-between}
+#genericModal.drive-sheet .sheet-details summary::after{content:"+";font-size:1.1rem;font-weight:700}
+#genericModal.drive-sheet .sheet-details[open] summary::after{content:"−"}
+#genericModal.drive-sheet .drive-detail-grid{margin-top:3px}
+@media(max-width:700px),(pointer:coarse) and (orientation:portrait){
+  #genericModal.drive-sheet{align-items:flex-end;justify-content:center;padding:env(safe-area-inset-top,0px) 0 0}
+  #genericModal.drive-sheet>.modal{width:min(100%,560px);max-height:min(calc(100dvh - max(12px,env(safe-area-inset-top,0px))),calc(100svh - max(12px,env(safe-area-inset-top,0px))),var(--rip-visible-height,100dvh));border-bottom:0;border-radius:24px 24px 0 0!important;padding:10px max(18px,env(safe-area-inset-right,0px)) calc(18px + env(safe-area-inset-bottom,0px)) max(18px,env(safe-area-inset-left,0px))!important}
+  #genericModal.drive-sheet>.modal::before{content:"";display:block;width:36px;height:4px;border-radius:5px;background:var(--muted);opacity:.6;margin:0 auto 12px}
+}

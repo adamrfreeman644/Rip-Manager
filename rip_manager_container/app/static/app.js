@@ -452,13 +452,25 @@ function renderGrid() {
  * 5. Intake
  * ------------------------------------------------------------------ */
 
-function openModal(title, html) {
+function openModal(title, html, sheet = "") {
+  const modal = $("#genericModal");
+  modal.classList.toggle("drive-sheet", Boolean(sheet));
+  modal.dataset.sheet = sheet;
+  if (sheet !== "drive") State.openDriveKey = null;
   $("#genericModalTitle").textContent = title;
   $("#genericModalBody").innerHTML = html;
-  $("#genericModal").classList.remove("hidden");
+  modal.classList.remove("hidden");
 }
 
-const closeModal = (id) => $("#" + id).classList.add("hidden");
+const closeModal = (id) => {
+  const modal = $("#" + id);
+  modal.classList.add("hidden");
+  if (id === "genericModal") {
+    modal.classList.remove("drive-sheet");
+    modal.dataset.sheet = "";
+    State.openDriveKey = null;
+  }
+};
 
 const detailRow = (key, value) =>
   `<div class="detail"><div class="k">${esc(key)}</div><div class="v">${esc(value ?? "—")}</div></div>`;
@@ -801,6 +813,9 @@ function showBarcodeMatches(matches) {
     </div>`;
   }).join("");
 
+  $("#genericModal").classList.remove("drive-sheet");
+  $("#genericModal").dataset.sheet = "";
+  State.openDriveKey = null;
   $("#genericModalTitle").textContent = lookupResultHeading(matches);
   $("#genericModalBody").innerHTML = `<div class="note">Confirm the media type and release date before choosing a result. Google this opens a separate verification search and does not change any metadata.</div>
     <div class="lookup-type-callout">Media type is shown prominently on every match.</div>
@@ -937,22 +952,37 @@ async function submitIntake(event) {
  * Drive details popup
  * ------------------------------------------------------------------ */
 
+function sheetStatus(label, tone) {
+  return `<span class="sheet-status" data-tone="${esc(tone)}">${esc(label)}</span>`;
+}
+
+function sheetDetails(content) {
+  return content ? `<details class="sheet-details"><summary tabindex="0">More details</summary><div class="drive-detail-grid">${content}</div></details>` : "";
+}
+
 function openQueueDrive(drive) {
   if(!drive?.queue_pending)return;
   const entry=drive.queue_pending;
   const retry=entry.state==="failed";
   const confirmable=["reserved","failed"].includes(entry.state);
+  const detected = drive.media?.label || "No disc detected";
   openModal(`Drive ${driveLabel(drive.name)} · Disc Queue`,
-    `<div class="drive-detail-grid">${detailRow(retry?"Retry disc":"Next disc",entry.label)}
-      ${detailRow("Detected label",drive.media?.label || "No disc detected")}
-      ${entry.expected_label ? detailRow("Expected label",entry.expected_label) : ""}
-      ${entry.error ? detailRow("Attention",entry.error) : ""}</div>
-      <div class="note">${retry?"Only retry after checking the physical disc is the same assigned disc. Previous partial files must be safely preserved.":entry.state==="reserved"?"Insert the disc shown above and close the tray. Confirm only when it is the correct disc.":"Open Disc Queue to review this assignment."}</div>
+    `<section class="sheet-overview">
+      ${sheetStatus(retry?"Retry needed":entry.state==="reserved"?"Next disc":"Check queue",retry?"error":"waiting")}
+      <div class="sheet-caption">${retry?"Assigned disc to retry":"Next assignment"}</div>
+      <h2 class="sheet-title">${esc(entry.label)}</h2>
+      <div class="sheet-disc-label"><span>Detected label</span><strong>${esc(detected)}</strong></div>
+      ${entry.expected_label ? `<div class="sheet-disc-label"><span>Expected label</span><strong>${esc(entry.expected_label)}</strong></div>` : ""}
+      ${entry.error ? `<div class="sheet-attention" role="status">${esc(entry.error)}</div>` : ""}
+      <p class="sheet-hint">${retry?"Check the physical disc number before retrying. Previous partial files must be safely preserved.":entry.state==="reserved"?"Insert this disc and close the tray. Confirm only when it is correct.":"Open Disc Queue to review this assignment."}</p>
+      </section>
       <div class="drive-popup-actions">
         ${confirmable ? '<button type="button" id="queueStart" class="drive-popup-btn primary-action popup-primary">'+(retry?'Confirm correct disc &amp; retry':'Confirm correct disc &amp; start')+'</button>' : ""}
-        <a href="/disc-queue" class="drive-popup-btn dismiss-action">Open Disc Queue</a>
-        <button type="button" class="drive-popup-btn dismiss-action" id="queueClose">Close</button>
-      </div>`);
+        <div class="popup-secondary-actions">
+          <a href="/disc-queue" class="drive-popup-btn dismiss-action">Open Disc Queue</a>
+          <button type="button" class="drive-popup-btn dismiss-action" id="queueClose">Close</button>
+        </div>
+      </div>`,"queue");
   $("#queueClose").onclick=()=>closeModal("genericModal");
   const start=$("#queueStart");
   if(start)start.onclick=async()=>{
@@ -974,7 +1004,6 @@ function openQueueDrive(drive) {
 
 function openDrive(drive) {
   if (!drive) return;
-  State.openDriveKey = { nodeId: drive.node_id, name: drive.name };
   const job = tileJobFor(drive);
   const [className, label] = tileState(drive, job);
 
@@ -984,19 +1013,31 @@ function openDrive(drive) {
     return;
   }
 
+  const existingSheet = $("#genericModal").dataset.sheet === "drive" && !$("#genericModal").classList.contains("hidden")
+    && State.openDriveKey?.nodeId === drive.node_id && State.openDriveKey?.name === drive.name;
+  const detailsExpanded = existingSheet && $("#genericModalBody .sheet-details")?.open;
+  const previousScroll = existingSheet ? $("#genericModal .modal").scrollTop : 0;
+  const focusedAction = existingSheet ? document.activeElement?.dataset.driveAction : null;
+  const focusedSummary = existingSheet && document.activeElement?.matches(".sheet-details summary");
+  State.openDriveKey = { nodeId: drive.node_id, name: drive.name };
   const media = drive.media || {};
+  const title = tileTitle(drive,job) || (trayOf(drive)==="open"?"No disc loaded":"No assigned disc");
+  const currentMedia = drive.pending_intake || job?.media || job?.raw?.media || job || {};
+  const subtitle = [currentMedia.season != null ? `Season ${currentMedia.season}` : "", currentMedia.disc != null ? `Disc ${currentMedia.disc}` : ""].filter(Boolean).join(" · ");
+  const latest = plainMessage(drive.pending_intake?.last_error || job?.last_message || job?.current_operation || media.reason);
+  const attention = className==="error" || job?.state==="cancelled" || drive.pending_intake?.last_error;
   const details = [
-    ["State",label],["Type",job?.media_type || job?.media?.media_type],
+    ["Type",job?.media_type || job?.media?.media_type],
     ["Node",drive.node_name || drive.node_id],["Tray",plainMessage(trayOf(drive))],
     ["Device",media.device || drive.device],["Disc",media.label],
-    ["Title",tileTitle(drive,job)],["Artist / Author",job?.creator || job?.media?.creator],
+    ["Artist / Author",job?.creator || job?.media?.creator],
     ["Narrator",job?.narrator || job?.media?.narrator],
     ["Barcode",drive.pending_intake?.barcode || job?.barcode],
     ["Rip health",isActive(job)?(healthSummary(job)||"Active"):null],
     ["Elapsed",isActive(job)?formatDuration(jobElapsedSeconds(job)):null],
     ["Estimated remaining",isActive(job)&&etaForJob(job).remaining!=null?`~${formatDuration(etaForJob(job).remaining)}`:isActive(job)&&job?.state==="ripping"?"Calculating…":null],
     ["Estimated total",isActive(job)&&etaForJob(job).total!=null?`~${formatDuration(etaForJob(job).total)}`:isActive(job)&&job?.state==="ripping"?"Calculating…":null],
-    ["Latest update",plainMessage(drive.pending_intake?.last_error || job?.last_message || job?.current_operation || media.reason)]
+    ["Latest update",attention?null:latest]
   ].filter(([,value])=>value!=null&&String(value).trim()&&value!=="—").map(([key,value])=>detailRow(key,value)).join("");
 
   const button = (action, text, style = "", disabled = false) =>
@@ -1039,9 +1080,23 @@ function openDrive(drive) {
     ? `<div class="drive-rip-progress">${ripProgressMarkup(job, false)}</div>`
     : "";
 
-  openModal(`${driveLabel(drive.name)} · ${label}`,
-    `${progressPanel}<div class="drive-detail-grid">${details}</div>
-     <div class="drive-popup-actions">${primary}<div class="popup-secondary-actions">${secondary}</div></div>`);
+  openModal(`Drive ${driveLabel(drive.name)}`,
+    `<section class="sheet-overview">
+       ${sheetStatus(label,className)}
+       <div class="sheet-caption">Current disc</div>
+       <h2 class="sheet-title">${esc(title)}</h2>
+       ${subtitle ? `<div class="sheet-subtitle">${esc(subtitle)}</div>` : ""}
+       ${attention && latest && latest!=="—" ? `<div class="sheet-attention" role="status">${esc(latest)}</div>` : ""}
+       ${progressPanel}
+     </section>
+     <div class="drive-popup-actions">${primary}<div class="popup-secondary-actions">${secondary}</div></div>
+     ${sheetDetails(details)}`,"drive");
+  if (detailsExpanded && $("#genericModalBody .sheet-details")) $("#genericModalBody .sheet-details").open = true;
+  if (existingSheet) {
+    $("#genericModal .modal").scrollTop = previousScroll;
+    if (focusedAction) [...$("#genericModalBody").querySelectorAll("[data-drive-action]")].find(el=>el.dataset.driveAction===focusedAction)?.focus({preventScroll:true});
+    else if (focusedSummary) $("#genericModalBody .sheet-details summary")?.focus({preventScroll:true});
+  }
 
   $("#genericModalBody").querySelectorAll("[data-drive-action]").forEach((element) => {
     element.onclick = () => {
@@ -1710,6 +1765,9 @@ function beginRemoveNode(index) {
 function confirmRemoveNode(index) {
   const node = State.draft?.nodes?.[Number(index)];
   if (!node) return;
+  $("#genericModal").classList.remove("drive-sheet");
+  $("#genericModal").dataset.sheet = "";
+  State.openDriveKey = null;
   $("#genericModalTitle").textContent = "Confirm node removal";
   $("#genericModalBody").innerHTML = `<div class="intake-section">
     <div class="note">Type <strong>${esc(node.name)}</strong> exactly to confirm.</div>
@@ -2623,7 +2681,7 @@ async function refresh(announce = false) {
       if (location.pathname === "/stats") renderStatsPage();
     } else { ripFlow.time = 0; ripFlow.samples.clear(); }
     // Keep an open drive popup honest instead of showing a frozen snapshot.
-    if (!$("#genericModal").classList.contains("hidden") && State.openDriveKey) {
+    if (!$("#genericModal").classList.contains("hidden") && $("#genericModal").dataset.sheet==="drive" && State.openDriveKey) {
       const liveDrive = State.drives.find((drive) =>
         drive.node_id === State.openDriveKey.nodeId && drive.name === State.openDriveKey.name);
       if (liveDrive && isActive(tileJobFor(liveDrive))) openDrive(liveDrive);
