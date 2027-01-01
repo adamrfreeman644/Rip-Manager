@@ -1,0 +1,103 @@
+/* Shared Rip Manager presentation. The main app remains the source of theme,
+   control heights, palette and brand. No API/action changes in this sheet. */
+.unified-nav{width:min(244px,calc(100vw - 24px));max-height:calc(100dvh - 84px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain}
+.unified-nav .nav-group{margin:0;padding:0;border:0;background:transparent}
+.unified-nav .nav-group>summary,.unified-nav .nav-item{display:flex;width:100%;min-height:44px;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:0;border-radius:6px;background:transparent;color:var(--text);font:inherit;font-weight:600;text-align:left;text-decoration:none;cursor:pointer;list-style:none}
+.unified-nav .nav-group>summary::-webkit-details-marker{display:none}
+.unified-nav .nav-group>summary::marker{content:''}
+.unified-nav .nav-group>summary:hover,.unified-nav .nav-item:hover,.unified-nav .nav-group>summary:focus-visible{background:var(--panel2)}
+.unified-nav .nav-chevron{color:var(--muted);font-size:20px;line-height:1;transition:transform .15s}
+.unified-nav .nav-group[open]>summary .nav-chevron{transform:rotate(90deg)}
+.unified-nav .nav-children{margin:0 0 4px 9px;padding-left:5px;border-left:1px solid var(--line)}
+.unified-nav .nav-children button,.unified-nav .nav-children .nav-item{font-size:.9rem;min-height:44px;padding:9px 10px}
+.unified-nav .nav-group:has(.current-page)>summary,.unified-nav .nav-item.current-page{color:var(--accent);background:var(--panel2)}
+.unified-nav .nav-item.current-page{box-shadow:inset 3px 0 var(--accent)}
+.settings-quick-link{display:inline-flex;align-items:center;gap:8px;padding:7px 10px;background:var(--panel);border:1px solid var(--line);border-radius:6px;color:var(--text)!important;text-decoration:none;font-size:.8rem;font-weight:600}
+.settings-quick-link:hover{background:var(--panel2);color:var(--accent)!important}
+
+/* Secondary pages use exactly the same top bar, theme and menu. The page
+   scroller is independent from the dashboard grid and never changes its height. */
+.rip-secondary .rip-standalone{height:100dvh;min-height:0;overflow:hidden}
+.rip-secondary .rip-standalone>.v02-header{flex:0 0 auto;align-items:center}
+.rip-secondary .shell-brand{text-decoration:none;color:var(--text)}
+.rip-secondary .rip-page{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;width:100%;max-width:980px;margin:0 auto;padding:8px 10px max(16px,env(safe-area-inset-bottom));font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.rip-page-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin:0 0 16px}
+.rip-page-head>div:first-child{min-width:0}
+.rip-page-head h2{font-size:20px;font-weight:600;letter-spacing:-.02em;line-height:1.3;margin:0;color:var(--text)}
+.rip-page-head p{font-size:12px;color:var(--muted);margin:6px 0 0}
+.rip-page .rip-intro{margin:0 0 14px}
+.rip-page p,.rip-page small,.rip-page .small,.rip-page .desc,.rip-page .foot{color:var(--muted);font-size:13px;line-height:1.5}
+.rip-page p{margin:6px 0 12px}
+.rip-page small{display:block;margin:5px 0 10px}
+.rip-page a{color:var(--accent);text-underline-offset:3px}
+.rip-page a:visited{color:var(--accent)}
+.rip-page section,.rip-page details{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;margin:0 0 12px}
+.rip-page section section{margin:12px 0;background:var(--notice);padding:12px}
+.rip-page section h2,.rip-page h3{font-size:16px;line-height:1.35;letter-spacing:-.01em;font-weight:600;margin:0 0 12px}
+.rip-page details>summary{font-size:14px;cursor:pointer;font-weight:600;padding:0;min-height:24px}
+.rip-page .rip-workflow-section,.rip-page .rip-help{padding:0}
+.rip-page .rip-workflow-section>summary,.rip-page .rip-help>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;min-height:48px;list-style:none}
+.rip-page .rip-workflow-section>summary::-webkit-details-marker,.rip-page .rip-help>summary::-webkit-details-marker{display:none}
+.rip-page .rip-workflow-section>summary::marker,.rip-page .rip-help>summary::marker{content:''}
+.rip-page .rip-help>summary:after{content:'›';font-size:20px;color:var(--muted);line-height:1}
+.rip-page .rip-chevron{color:var(--muted);font-size:20px;line-height:1}
+.rip-page details[open]>summary .rip-chevron,.rip-page .rip-help[open]>summary:after{transform:rotate(90deg)}
+.rip-page details[open]>.rip-section-content{border-top:1px solid var(--line)}
+.rip-page .rip-section-content{padding:14px 16px}
+.rip-page label{display:block;font-size:14px;line-height:1.45;font-weight:600;margin:12px 0 6px}
+.rip-page label[hidden],.rip-page [hidden]{display:none!important}
+.rip-page label:has(>input[type=checkbox]){display:flex;align-items:flex-start;gap:10px;font-weight:500;padding:6px 0;margin:6px 0}
+.rip-page input[type=checkbox]{flex:0 0 auto;width:20px;height:20px;margin:1px 0 0;accent-color:var(--accent)}
+.rip-page input:not([type=checkbox]):not([type=radio]):not([type=hidden]),.rip-page select,.rip-page textarea{box-sizing:border-box;display:block;min-width:0;max-width:100%;width:100%;min-height:44px;padding:10px 12px;margin:5px 0 10px;background:var(--field);border:1px solid var(--line);border-radius:6px;color:var(--text);font:inherit;line-height:1.45}
+.rip-page textarea{resize:vertical;min-height:70px}
+.rip-page button{min-height:44px;max-width:100%;padding:10px 14px;background:var(--notice);border:1px solid var(--line);border-radius:6px;color:var(--text);font:inherit;font-weight:600;white-space:normal;cursor:pointer}
+.rip-page button:hover:not(:disabled){background:var(--panel2);border-color:var(--muted)}
+.rip-page button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.rip-page button.primary:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 90%,var(--text));border-color:var(--accent)}
+.rip-page button.danger{background:var(--notice);border-color:var(--line);color:var(--bad)}
+.rip-page button:disabled{opacity:.5;cursor:not-allowed}
+.rip-page .rip-compact{min-height:40px;white-space:nowrap}
+.rip-page .rip-badge{padding:6px 9px;border:1px solid var(--line);border-radius:999px;white-space:nowrap}
+.rip-page .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rip-page .row>*{flex:1 1 110px;min-width:0}
+.rip-page .full{width:100%;margin-top:8px}
+.rip-page .notice,.rip-page pre{color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
+.rip-page pre:not(:empty){background:var(--notice);border:1px solid var(--line);border-radius:6px;padding:12px;font-size:12px}
+.rip-page .error{color:var(--bad)!important}
+.rip-page .pagination{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;color:var(--muted)}
+.rip-queue #message:not(:empty),.rip-ai #status:not(:empty){padding:10px 12px;margin:8px 0 12px;background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:6px;white-space:pre-wrap;color:var(--text)}
+.rip-ai #status:not(:empty){position:sticky;top:0;z-index:2}
+.rip-queue .queue-item{border-top:1px solid var(--line);padding:12px 0;display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.rip-queue .queue-item:first-child{border:0}.rip-queue .queue-item>div:first-child{min-width:0;flex:1}
+.rip-queue .queue-item h3{margin:4px 0;font-size:15px;font-weight:600}
+.rip-queue .badge{display:inline-block;padding:3px 7px;background:var(--notice);border-radius:6px;color:var(--muted);font-size:11px;font-weight:600;text-transform:uppercase}
+.rip-queue .queue-item.failed,.rip-queue .queue-item.attention{border-left:3px solid var(--bad);padding-left:10px}
+.rip-queue .actions{display:flex;flex-direction:column;gap:6px;min-width:118px}
+.rip-queue details>summary{padding:0 0 2px}
+.rip-progress #status{margin-top:0}
+.rip-progress #stages details{padding:0;margin:0 0 8px;overflow:hidden}
+.rip-progress #stages summary{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:54px;padding:12px 16px;list-style:none}
+.rip-progress #stages summary::-webkit-details-marker{display:none}.rip-progress #stages summary::marker{content:''}
+.rip-progress .right{display:flex;align-items:center;gap:12px}
+.rip-progress .count{min-width:32px;text-align:right;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--accent)}
+.rip-progress .attention .count{color:var(--warn)}.rip-progress .arrow{font-size:20px;color:var(--muted)}
+.rip-progress details[open] .arrow{transform:rotate(90deg)}
+.rip-progress .content{border-top:1px solid var(--line);padding:12px 16px}
+.rip-progress .disc{border-top:1px solid var(--line);padding:10px 0;overflow-wrap:anywhere}
+.rip-progress .disc:first-child{border:0}.rip-progress .disc strong{display:block;font-size:14px;font-weight:600}.rip-progress .disc small{font-size:12px;margin:4px 0 0}
+.rip-assistant #chat{height:min(36dvh,320px);min-height:132px;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:4px 0 10px;overscroll-behavior:contain}
+.rip-assistant .msg{padding:10px 12px;border-radius:8px;white-space:pre-wrap;max-width:92%;align-self:flex-start;background:var(--panel2);color:var(--text);overflow-wrap:anywhere}
+.rip-assistant .msg.me{align-self:flex-end;background:color-mix(in srgb,var(--accent) 20%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 36%,var(--line))}
+.rip-assistant #composer{border-top:1px solid var(--line);padding-top:4px}
+.rip-assistant #photos::file-selector-button{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:inherit;margin-right:8px}
+.rip-assistant details:not(.rip-help) h3{margin:18px 0 6px}
+.rip-ai .rip-workflow-section button{margin:6px 6px 4px 0}
+.rip-ai #episode-tracks section{padding:12px;font-size:13px}
+@media(max-width:480px){
+ .rip-secondary .rip-page{padding:4px 10px max(12px,env(safe-area-inset-bottom))}
+ .rip-page h2{font-size:20px}
+ .rip-page section{padding:14px}
+ .rip-queue .queue-item{display:block}.rip-queue .actions{flex-direction:row;flex-wrap:wrap;margin-top:8px}.rip-queue .actions button{flex:1}
+ .rip-ai .rip-workflow-section button{width:100%;margin:6px 0 4px}
+ .rip-assistant #chat{height:min(30dvh,260px)}
+}

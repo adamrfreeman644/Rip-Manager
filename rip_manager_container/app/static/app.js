@@ -2838,7 +2838,7 @@ mobileNavMenu.onclick = (event) => {
     archive: () => window.openArchive(),
     library: () => window.openLibraryLookup(),
     mover: () => window.openMover(),
-    progress: () => window.location.assign("/static/progress.html?v=20270101-1"),
+    progress: () => window.location.assign("/static/progress.html?v=20270101-2"),
     downloads: () => window.openDownloads(),
     stats: () => window.openStats(),
     "disc-queue": () => window.location.assign("/disc-queue"),

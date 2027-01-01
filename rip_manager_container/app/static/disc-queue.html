@@ -1,22 +1,40 @@
-<!doctype html><html lang="en" data-theme="dark"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Disc Queue · Rip Remote</title><link rel="icon" href="/static/icons/favicon-32x32.png">
-<style>
-:root{color-scheme:dark;--bg:#101417;--panel:#1b2228;--muted:#a4b0ba;--accent:#4bc9b7;--border:#35424c;--text:#f4f8fa}
-@media(prefers-color-scheme:light){:root{color-scheme:light;--bg:#f0f4f5;--panel:white;--muted:#536470;--accent:#076f63;--border:#d0d9df;--text:#141e24}}
-*{box-sizing:border-box}body{margin:0;font:16px system-ui,sans-serif;background:var(--bg);color:var(--text)}
-main{max-width:980px;margin:0 auto;padding:16px 16px max(28px,env(safe-area-inset-bottom))}
-header{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:18px}a{color:var(--accent)}h1{font-size:25px;margin:5px 0}h2{font-size:18px;margin:0 0 12px}p{line-height:1.45;margin:6px 0 14px;color:var(--muted)}
-section,details{background:var(--panel);border-radius:16px;padding:16px;margin-bottom:14px;border:1px solid var(--border)}
-summary{font-weight:700;cursor:pointer;padding:5px 0}.row{display:flex;align-items:center;flex-wrap:wrap;gap:10px}.row>*{flex:1 1 120px}
-label{display:flex;flex-direction:column;font-size:13px;gap:5px;font-weight:600;margin:8px 0}
-input,select,textarea,button{font:inherit;background:var(--bg);border:1px solid var(--border);border-radius:10px;color:var(--text);padding:11px;min-height:44px}
-button{cursor:pointer;font-weight:650}button:disabled{opacity:.5;cursor:default}.primary{background:var(--accent);color:#101919;border:0}.danger{color:#ef7575}.full{width:100%;margin-top:8px}.small{font-size:13px;color:var(--muted)}
-#message{min-height:1.6em;color:var(--accent);font-weight:650}.queue-item{border-top:1px solid var(--border);padding:14px 0;display:flex;align-items:flex-start;gap:14px;justify-content:space-between}.queue-item:first-child{border-top:0}.queue-item>div:first-child{min-width:0;flex:1}.queue-item h3{margin:3px 0;font-size:17px;overflow-wrap:anywhere}.badge{display:inline-block;padding:4px 8px;background:var(--bg);border-radius:6px;color:var(--muted);font-size:12px;text-transform:uppercase;font-weight:700}.queue-item.reserved{border-left:5px solid var(--accent);padding-left:12px}.queue-item.failed,.queue-item.attention{border-left:5px solid #ef7575;padding-left:12px}.actions{display:flex;flex-direction:column;gap:6px;min-width:115px}.switch{display:flex;align-items:center;gap:10px;flex-direction:row;font-size:16px}.switch input{width:26px}.pagination{display:flex;gap:10px;align-items:center;justify-content:space-between}.error{color:#ef7575!important}textarea{resize:vertical;width:100%}
-@media(max-width:480px){.queue-item{display:block}.actions{flex-direction:row;flex-wrap:wrap;margin-top:10px}.actions button{flex:1}header{align-items:flex-start}}
-</style></head><body><main>
-<header><div><a href="/">‹ Dashboard</a><h1>Disc Queue</h1></div><div class="small" id="queueState" aria-live="polite"></div></header>
-<p>Prepare the whole stack in advance. Open an unassigned drive and tap Load next disc to fill its normal assignment form. Check the details, then use the usual Start rip or Wait for disc. The queue never controls a drive.</p>
+<!doctype html>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#111418"><title>Disc Queue · Rip Remote</title><script>try{const t=localStorage.theme;if(['dark','light','system'].includes(t))document.documentElement.dataset.theme=t}catch(_){}</script><link rel="manifest" href="/static/site.webmanifest">
+  <link rel="stylesheet" href="/static/styles.css?v=0.25.37-flow2">
+  <link rel="stylesheet" href="/static/fluent.css?v=0.25.33">
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32x32.png?v=0.10.6">
+  <link rel="icon" type="image/png" sizes="16x16" href="/static/icons/favicon-16x16.png?v=0.10.6">
+  <link rel="apple-touch-icon" sizes="512x512" href="/static/icons/remote-ripper-512.png?v=0.10.6">
+
+<link rel="stylesheet" href="/static/rip-shell.css?v=20270101-1"></head><body class="rip-secondary"><div class="app rip-standalone"><header class="v02-header"><a class="v02-brand shell-brand" href="/" aria-label="Rip Manager dashboard">
+      <div class="v02-brand-icon-wrap" aria-hidden="true">
+        <img class="v02-brand-icon v02-brand-icon-light" src="/static/icons/remote-ripper-header-light.png?v=0.10.6" alt="">
+        <img class="v02-brand-icon v02-brand-icon-dark" src="/static/icons/remote-ripper-header-dark.png?v=0.10.6" alt="">
+      </div>
+      <div class="v02-brand-divider" aria-hidden="true"></div>
+      <div class="v02-brand-copy">
+        <div class="v02-eyebrow">RIP MANAGER</div>
+        <div class="v02-brand-title-row">
+          <h1>Rip Remote</h1>
+          <div class="v02-version" id="shellVersion">v0.25.37</div>
+        </div>
+      </div>
+    </a><div class="v02-actions"><div class="mobile-nav-wrap"><button class="v02-icon mobile-nav-toggle" id="mobileNavToggle" type="button" title="Menu" aria-label="Open menu" aria-expanded="false" aria-controls="mobileNavMenu">☰</button><nav class="mobile-nav-menu hidden unified-nav" id="mobileNavMenu" aria-label="Main menu">
+<a class="nav-item" href="/" data-shell-route="dashboard"><span>Dashboard</span><span aria-hidden="true">⌂</span></a>
+<a class="nav-item" href="/static/progress.html?v=20270101-2" data-shell-route="progress"><span>Disc Progress</span><span aria-hidden="true">≡</span></a>
+<a class="nav-item" href="/library" data-shell-route="library"><span>Library</span><span aria-hidden="true">⌕</span></a>
+<a class="nav-item hidden" href="/disc-queue" data-shell-route="disc-queue"><span>Disc Queue</span><span aria-hidden="true">☷</span></a>
+<div class="mobile-nav-divider" aria-hidden="true"></div>
+<details class="nav-group" data-nav-group="workflow"><summary><span>Media workflow</span><span class="nav-chevron" aria-hidden="true">›</span></summary><div class="nav-children"><a class="nav-item" href="/mover" data-shell-route="mover"><span>Mover</span><span aria-hidden="true">⇄</span></a>
+<a class="nav-item" href="/local-ai" data-shell-route="local-ai"><span>AI Organisation</span><span aria-hidden="true">✦</span></a>
+<a class="nav-item" href="/downloads" data-shell-route="downloads"><span>Downloads</span><span aria-hidden="true">↓</span></a></div></details>
+<details class="nav-group" data-nav-group="tools"><summary><span>Tools</span><span class="nav-chevron" aria-hidden="true">›</span></summary><div class="nav-children"><a class="nav-item" href="/assistant" data-shell-route="assistant"><span>Rip Assistant</span><span aria-hidden="true">◉</span></a>
+<a class="nav-item" href="/stats" data-shell-route="stats"><span>Stats</span><span aria-hidden="true">ϟ</span></a></div></details>
+<div class="mobile-nav-divider" aria-hidden="true"></div>
+<a class="nav-item" href="/preferences" data-shell-route="settings"><span>Settings</span><span aria-hidden="true">⚙</span></a>
+</nav></div></div></header><div class="mobile-nav-backdrop hidden" id="mobileNavBackdrop" aria-hidden="true"></div><main class="rip-page rip-queue">
+<div class="rip-page-head"><div><h2>Disc Queue</h2><p>Prepare discs for the next ripping batch.</p></div><div class="small rip-badge" id="queueState" aria-live="polite"></div></div>
+<p class="rip-intro">Prepare the whole stack in advance. Open an unassigned drive and tap Load next disc to fill its normal assignment form. Check the details, then use the usual Start rip or Wait for disc. The queue never controls a drive.</p>
 <div id="message" role="status" aria-live="polite"></div>
 <section><h2>Disc stack</h2><p id="counts">Loading…</p><div id="assignments"></div><div class="pagination"><button id="prev" disabled>Previous</button><span id="page"></span><button id="next" disabled>Next</button></div></section>
 <details open><summary>Add a disc or an entire season</summary><form id="add">
@@ -30,4 +48,4 @@ button{cursor:pointer;font-weight:650}button:disabled{opacity:.5;cursor:default}
 <details><summary>Bulk add multiple series / seasons</summary>
 <p class="small">One row per disc or range. Paste tab-separated rows from a spreadsheet, or use | separators. Required: title, year, type, season, discs. Optional: episodes, barcode, exact label, artist/author, narrator. Episode and label fields are for a single disc only. Up to 500 per batch, with no fixed total queue limit.</p>
 <textarea id="bulk" rows="6" placeholder="Prison Break | 2005 | tv | 3 | 3-4&#10;House M.D. | 2004 | tv | 1 | 5-6"></textarea><button id="bulkAdd" class="primary full">Add rows to queue</button></details>
-</main><script src="/static/disc-queue.js?v=settings-20270101"></script></body></html>
+</main></div><script src="/static/rip-shell.js?v=20270101-1"></script><script src="/static/disc-queue.js?v=settings-20270101"></script></body></html>

@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/static/archive.css?v=0.25.33">
   <link rel="stylesheet" href="/static/settings.css?v=0.25.33">
   <link rel="stylesheet" href="/static/fluent.css?v=0.25.33">
+  <link rel="stylesheet" href="/static/rip-shell.css?v=20270101-1">
   <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32x32.png?v=0.10.6">
   <link rel="icon" type="image/png" sizes="16x16" href="/static/icons/favicon-16x16.png?v=0.10.6">
   <link rel="apple-touch-icon" sizes="512x512" href="/static/icons/remote-ripper-512.png?v=0.10.6">
@@ -35,19 +36,20 @@
       <span id="connection" class="v02-pill">Connecting…</span>
       <div class="mobile-nav-wrap">
         <button class="v02-icon mobile-nav-toggle" id="mobileNavToggle" type="button" title="Menu" aria-label="Open menu" aria-expanded="false" aria-controls="mobileNavMenu">☰</button>
-        <nav class="mobile-nav-menu hidden" id="mobileNavMenu" aria-label="Main menu">
-          <button type="button" data-mobile-action="dashboard" data-app-route="dashboard"><span>Dashboard</span><span aria-hidden="true">⌂</span></button>
-          <button type="button" data-mobile-action="library" data-app-route="library"><span>Library</span><span aria-hidden="true">⌕</span></button>
-          <button type="button" data-mobile-action="downloads" data-app-route="downloads"><span>Downloads</span><span aria-hidden="true">↓</span></button>
-          <button type="button" data-mobile-action="progress"><span>Disc Progress</span><span aria-hidden="true">≡</span></button>
-          <button type="button" data-mobile-action="mover" data-app-route="mover"><span>Mover</span><span aria-hidden="true">⇄</span></button>
-          <button type="button" data-mobile-action="stats" data-app-route="stats"><span>Stats</span><span aria-hidden="true">ϟ</span></button>
-          <button class="hidden" type="button" data-mobile-action="disc-queue"><span>Disc Queue</span><span aria-hidden="true">☷</span></button>
-          <button type="button" data-mobile-action="assistant"><span>Rip Assistant</span><span aria-hidden="true">◉</span></button>
-          <button type="button" data-mobile-action="local-ai"><span>AI Organisation</span><span aria-hidden="true">✦</span></button>
-          <div class="mobile-nav-divider" aria-hidden="true"></div>
-          <button type="button" data-mobile-action="settings" data-app-route="settings"><span>Settings</span><span aria-hidden="true">⚙</span></button>
-        </nav>
+        <nav class="mobile-nav-menu hidden unified-nav" id="mobileNavMenu" aria-label="Main menu">
+<button type="button" data-mobile-action="dashboard" data-app-route="dashboard"><span>Dashboard</span><span aria-hidden="true">⌂</span></button>
+<button type="button" data-mobile-action="progress"><span>Disc Progress</span><span aria-hidden="true">≡</span></button>
+<button type="button" data-mobile-action="library" data-app-route="library"><span>Library</span><span aria-hidden="true">⌕</span></button>
+<button class="hidden" type="button" data-mobile-action="disc-queue"><span>Disc Queue</span><span aria-hidden="true">☷</span></button>
+<div class="mobile-nav-divider" aria-hidden="true"></div>
+<details class="nav-group" data-nav-group="workflow"><summary><span>Media workflow</span><span class="nav-chevron" aria-hidden="true">›</span></summary><div class="nav-children"><button type="button" data-mobile-action="mover" data-app-route="mover"><span>Mover</span><span aria-hidden="true">⇄</span></button>
+<button type="button" data-mobile-action="local-ai"><span>AI Organisation</span><span aria-hidden="true">✦</span></button>
+<button type="button" data-mobile-action="downloads" data-app-route="downloads"><span>Downloads</span><span aria-hidden="true">↓</span></button></div></details>
+<details class="nav-group" data-nav-group="tools"><summary><span>Tools</span><span class="nav-chevron" aria-hidden="true">›</span></summary><div class="nav-children"><button type="button" data-mobile-action="assistant"><span>Rip Assistant</span><span aria-hidden="true">◉</span></button>
+<button type="button" data-mobile-action="stats" data-app-route="stats"><span>Stats</span><span aria-hidden="true">ϟ</span></button></div></details>
+<div class="mobile-nav-divider" aria-hidden="true"></div>
+<button type="button" data-mobile-action="settings" data-app-route="settings"><span>Settings</span><span aria-hidden="true">⚙</span></button>
+</nav>
       </div>
     </div>
   </header>
@@ -158,7 +160,7 @@
   <div class="drawer settings-window" aria-labelledby="settingsWindowTitle">
     <header class="drawer-head settings-window-head">
       <button class="close-btn drawer-back hidden" id="settingsBackHeader" type="button" aria-label="Back to previous settings page">‹</button>
-      <strong id="settingsWindowTitle">Settings</strong><a href="/local-ai">AI Organisation</a>
+      <strong id="settingsWindowTitle">Settings</strong><a class="settings-quick-link" href="/local-ai">AI Organisation <span aria-hidden="true">›</span></a>
     </header>
     <aside class="settings-sidebar">
       <div class="settings-profile"><img src="/static/icons/favicon-32x32.png" alt=""><div><strong>Rip Manager</strong><small id="settingsVersion"></small></div></div>
@@ -271,7 +273,7 @@
 <script src="/static/actions.js?v=0.25.33"></script>
 <script src="/static/ui.js?v=0.25.33"></script>
 <script src="/static/dialogs.js?v=0.25.33"></script>
-<script src="/static/app.js?v=0.25.37-disc-progress-20270101"></script>
+<script src="/static/app.js?v=0.25.37-presentation-20270101"></script>
 <script src="/static/settings.js?v=0.25.33"></script>
 <script src="/static/downloads.js?v=0.25.33"></script>
 <script src="/static/transfer_view.js?v=0.25.33"></script>
