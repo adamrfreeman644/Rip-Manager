@@ -2789,6 +2789,9 @@ mobileNavMenu.onclick = (event) => {
     mover: () => window.openMover(),
     downloads: () => window.openDownloads(),
     stats: () => window.openStats(),
+    "disc-queue": () => window.location.assign("/disc-queue"),
+    "assistant": () => window.location.assign("/assistant"),
+    "local-ai": () => window.location.assign("/local-ai"),
     settings: () => window.appNavigation.go("settings"),
   };
   Promise.resolve().then(()=>actions[button.dataset.mobileAction]?.()).catch(error=>toast(error.message));
