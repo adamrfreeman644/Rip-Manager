@@ -16,7 +16,7 @@ function post(path,body){return call(path,{method:'POST',body:JSON.stringify(bod
 function driveName(d){return d==='EXTERNAL'?'Ex':d}
 const stateLabels={queued:'Queued',loaded:'Loaded into form (not a completed rip)',complete:'Rip complete (sorting separate)',failed:'Previous rip failed',attention:'Previous start needs review',starting:'Previous start',ripping:'Previous rip',skipped:'Skipped'};
 function render(data){
- current=data;$q('enabled').checked=data.enabled;
+ current=data;$q('queueState').textContent=data.enabled?'Enabled':'Disabled · enable in Settings → Ripping & metadata';
  const c=data.counts;
  $q('counts').textContent=`${c.queued||0} queued • ${c.loaded||0} loaded • ${c.complete||0} previously ripped`;
  const list=$q('assignments');list.replaceChildren();
@@ -59,7 +59,6 @@ function records(title,year,type,season,discs,episodes='',barcode='',label='',cr
  if(type==='tv'&&!/^\d+$/.test(String(season)))throw Error('TV discs need a season');
  return d.map(disc=>({title:title.trim(),year:Number(year),media_type:type,season:type==='tv'?Number(season):null,disc,episodes,barcode:barcode||null,expected_label:label,creator:creator||null,narrator:narrator||null}));
 }
-$q('enabled').onchange=()=>act(async()=>{let enabled=$q('enabled').checked;await call('/enabled',{method:'PUT',body:JSON.stringify({enabled})});tell(enabled?'Queue enabled. Only Load next disc uses it.':'Queue disabled. Normal manual ripping is unchanged.')});
 $q('add').onsubmit=e=>{e.preventDefault();act(async()=>{let val=id=>$q(id).value.trim();const discs=records(val('title'),val('year'),val('type'),val('season'),val('discs'),val('episodes'),val('barcode'),val('expected'),val('creator'),val('narrator'));await post('/batch',{discs});tell(discs.length+' disc(s) added.');$q('episodes').value='';$q('expected').value='';offset=0;})};
 $q('bulkAdd').onclick=()=>act(async()=>{let discs=[];for(const line of $q('bulk').value.trim().split(/\r?\n/).filter(x=>x.trim())){const fields=line.split(line.includes('\t')?'\t':'|').map(x=>x.trim());if(fields[0].toLowerCase()==='title')continue;if(fields.length<5||fields.length>10)throw Error('Each row needs at least five fields');discs.push(...records(...fields));if(discs.length>500)throw Error('Use batches of 500 discs or fewer. Your total stack can be larger.')}if(!discs.length)throw Error('No discs entered');await post('/batch',{discs});tell(discs.length+' discs added.');$q('bulk').value='';offset=0});
 $q('prev').onclick=()=>{offset=Math.max(0,offset-limit);load()};$q('next').onclick=()=>{offset+=limit;load()};
