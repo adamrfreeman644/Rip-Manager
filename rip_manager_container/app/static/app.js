@@ -487,6 +487,7 @@ function discIsReady(drive) {
 }
 
 function renderIntakeActions() {
+  updateQueueLoadButton();
   const drive = currentDrive();
   if (!drive) return;
 
@@ -508,6 +509,7 @@ function renderIntakeActions() {
 }
 
 function renderBarcodeActions() {
+  updateQueueLoadButton();
   const drive = currentDrive();
   if (!drive) return;
   const close = `<button class="drive-popup-btn dismiss-action" type="button" data-action="close-intake">Close</button>`;
@@ -553,9 +555,56 @@ function fillDetails(media) {
   updateFolderPreview();
 }
 
+// The queue is a metadata source only. The old intake/start/retry logic stays untouched.
+function canLoadNextDisc(drive) {
+  return Boolean(drive && drive.node_id !== "simulator" && driveUseAllowed(drive)
+    && !drive.pending_intake && !drive.active_job
+    && ["empty", "disc-detected", "tray-open"].includes(tileState(drive,tileJobFor(drive))[0]));
+}
+function updateQueueLoadButton() {
+  const b = $("#loadNextDisc");
+  if (!b) return;
+  const i = State.intake;
+  b.classList.toggle("hidden", !i?.queueAvailable || i.queueLoaded || i.queueLoading ||
+    !canLoadNextDisc(currentDrive()) || Boolean($("#mediaTitle").value.trim()) ||
+    Boolean($("#upcInput").value.trim()));
+}
+async function offerNextDisc(intake, drive) {
+  if (!canLoadNextDisc(drive)) return;
+  try {
+    const result=await api("/disc-queue/api/available");
+    if (State.intake !== intake || $("#intakeModal").classList.contains("hidden")) return;
+    intake.queueAvailable=Boolean(result?.available);
+    updateQueueLoadButton();
+  } catch (_) { /* A queue outage must not affect ordinary intake. */ }
+}
+async function loadNextDisc() {
+  const i=State.intake;
+  if (!i || !i.queueAvailable || i.queueLoading || i.queueLoaded || !canLoadNextDisc(currentDrive())) return;
+  if ($("#mediaTitle").value.trim() || $("#upcInput").value.trim()) return;
+  i.queueLoading=true;updateQueueLoadButton();
+  try {
+    const entry=await api("/disc-queue/api/load-next",{method:"POST",
+      body:JSON.stringify({node_id:i.nodeId,drive:i.drive})});
+    if (State.intake!==i || $("#intakeModal").classList.contains("hidden") ||
+        !canLoadNextDisc(currentDrive()) || $("#mediaTitle").value.trim() || $("#upcInput").value.trim()) {
+      toast("Disc loaded in the queue; return it to the front if unused.");
+      return;
+    }
+    i.queueLoaded=true;
+    i.barcode=entry.media.barcode||"";
+    fillDetails(entry.media);
+    showDetailsStep();
+    toast("Next disc details loaded. Check them before starting.");
+  } catch (e) { toast(e.message); }
+  finally { i.queueLoading=false; if(State.intake===i)updateQueueLoadButton(); }
+}
+
 function openIntake(drive) {
   if (!drive) return;
   State.intake = { nodeId: drive.node_id, drive: drive.name, barcode: "" };
+  $("#loadNextDisc").classList.add("hidden");
+  $("#upcInput").value = "";
   $("#nodeId").value = drive.node_id;
   $("#driveName").value = drive.name;
   $("#intakeHeading").textContent = `${drive.name} · ${drive.node_name || drive.node_id}`;
@@ -592,6 +641,7 @@ function openIntake(drive) {
   } else {
     showBarcodeStep();
   }
+  offerNextDisc(State.intake,drive);
 }
 
 function toggleTvFields() {
@@ -1075,48 +1125,6 @@ function opticalDriveRows(drives) {
   return `<div class="stats-subtitle">Optical drive read speeds</div><div class="drive-list">${rows}</div>`;
 }
 
-// Use actual output byte rates from the SSD-mounted node, not changes in disk usage
-// (a completed transfer removes an entire directory at once).
-const ripFlow = { samples: new Map(), rate: null, status: "Measuring…", time: 0 };
-const flowMb = bytes => bytes == null ? "—" : (bytes / 1e6).toFixed(1) + " MB/s";
-function sampleArrayFlow(rows, now) {
-  const candidates = rows.filter(row => String(row.source_dir || "").startsWith("/rip-nodes/wyse-ssd/") && String(row.destination_dir || "").startsWith("/media/"));
-  const copying = candidates.filter(row => row.state === "copying");
-  let sum = 0, measured = 0;
-  const next = new Map();
-  for (const row of copying) {
-    const key = String(row.id) + ":" + String(row.started_at);
-    const bytes = row.bytes_copied == null ? NaN : Number(row.bytes_copied);
-    if (!Number.isFinite(bytes) || bytes < 0) continue;
-    const previous = ripFlow.samples.get(key);
-    if (previous && now > previous.time && now - previous.time <= 20 && bytes >= previous.bytes) {
-      sum += (bytes - previous.bytes) / (now - previous.time);
-      measured++;
-    }
-    next.set(key, { bytes, time: now });
-  }
-  ripFlow.samples = next;
-  ripFlow.time = now;
-  ripFlow.rate = copying.length ? (measured === copying.length ? sum : null) : 0;
-  ripFlow.status = copying.length ? (ripFlow.rate == null ? "Measuring…" : copying.length + " copying")
-    : candidates.some(row => row.state === "verifying" || row.state === "publishing") ? "Verifying / publishing"
-    : candidates.some(row => row.state === "queued") ? "Waiting to move" : "Idle";
-}
-function renderRipFlow() {
-  const entry = State.stats.find(item => item.stats?.disks?.ripping?.path === "/mnt/wyse-ssd-rips");
-  const fresh = entry?.online && (Date.now() / 1000 - Number(entry.fetched_at)) < 20;
-  const drives = fresh ? entry.stats.optical_drives || [] : [];
-  const active = drives.filter(drive => ["starting", "ripping"].includes(drive.state));
-  const known = active.filter(drive => drive.bytes_per_second != null && Number.isFinite(Number(drive.bytes_per_second)) && Number(drive.bytes_per_second) >= 0);
-  const incoming = fresh && drives.length && known.length === active.length ? known.reduce((sum, drive) => sum + Number(drive.bytes_per_second), 0) : null;
-  const arrayFresh = Date.now() / 1000 - ripFlow.time < 20;
-  return `<section class="node-card rip-flow"><div class="node-name">Live rip data flow</div>
-    <div class="rip-flow-grid">
-      <div class="kpi"><div class="k">WYSE → SSD INTAKE</div><div class="v">${esc(flowMb(incoming))}</div><small>${fresh ? active.length + " reading drives" : "Intake telemetry unavailable"}</small></div>
-      <div class="kpi"><div class="k">SSD → HDD ARRAY</div><div class="v">${esc(flowMb(arrayFresh ? ripFlow.rate : null))}</div><small>${esc(arrayFresh ? ripFlow.status : "Measuring…")}</small></div>
-    </div><small class="rip-flow-note">Rip file output and verified Mover copy rates, sampled live. Other server activity and partial-recovery copies are not included.</small></section>`;
-}
-
 function renderStatsPage() {
   const box=$("#statsPageContent");
   if(!box)return;
@@ -1161,7 +1169,7 @@ function renderStatsPage() {
     }).join("")
     : `<div class="note">No statistics available.</div>`;
 
-  box.innerHTML=`${manager}${renderRipFlow()}<div class="stats-grid">${cards}</div>`;
+  box.innerHTML=`${manager}<div class="stats-grid">${cards}</div>`;
   updateRelativeTimes();
 }
 
@@ -2572,11 +2580,7 @@ async function refresh(announce = false) {
 
     renderGrid();
 
-    if (location.pathname === "/stats") {
-      try { sampleArrayFlow(await api("/archive/mover/transfers"), Date.now()/1000); }
-      catch { ripFlow.time = 0; ripFlow.samples.clear(); }
-      if (location.pathname === "/stats") renderStatsPage();
-    } else { ripFlow.time = 0; ripFlow.samples.clear(); }
+    if (location.pathname === "/stats") renderStatsPage();
     // Keep an open drive popup honest instead of showing a frozen snapshot.
     if (!$("#genericModal").classList.contains("hidden") && State.openDriveKey) {
       const liveDrive = State.drives.find((drive) =>
@@ -2652,6 +2656,9 @@ async function initialise() {
  * ------------------------------------------------------------------ */
 
 $("#ripForm").onsubmit = submitIntake;
+$("#loadNextDisc").onclick = loadNextDisc;
+$("#mediaTitle").addEventListener("input",updateQueueLoadButton);
+$("#upcInput").addEventListener("input",updateQueueLoadButton);
 $("#mediaType").onchange = () => { toggleTvFields(); updateFolderPreview(); };
 ["mediaTitle", "mediaYear", "mediaSeason", "mediaDisc", "movieDisc", "mediaCreator", "mediaNarrator", "audioDisc"].forEach((id) => {
   $("#" + id).oninput = updateFolderPreview;
@@ -2947,16 +2954,6 @@ document.addEventListener("visibilitychange", () => {
   const locked = !$("#loginModal").classList.contains("hidden");
   if (!locked) refresh();
 });
-
-// Android may report the layout viewport rather than the visible viewport.
-function syncVisibleDashboardHeight() {
-  const vv = window.visualViewport;
-  const height = Math.floor(Math.min(window.innerHeight, vv && vv.scale === 1 ? vv.height : window.innerHeight));
-  if (height > 0) document.documentElement.style.setProperty("--rip-visible-height", height + "px");
-}
-syncVisibleDashboardHeight();
-window.addEventListener("resize", syncVisibleDashboardHeight);
-window.visualViewport?.addEventListener("resize", syncVisibleDashboardHeight);
 
 initialise();
 setInterval(updateRelativeTimes, 1000);
