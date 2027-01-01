@@ -26,7 +26,13 @@ _LIVE_COLUMNS = """
     progress=excluded.progress,
     last_message=excluded.last_message,
     output_dir=excluded.output_dir,
-    verification_json=excluded.verification_json,
+    verification_json=CASE
+        WHEN jobs_history.state='complete' AND excluded.state='complete'
+        AND jobs_history.output_dir=excluded.output_dir
+        AND json_valid(jobs_history.verification_json) AND json_valid(excluded.verification_json)
+        AND json_extract(jobs_history.verification_json,'$.library_audit.source')='local-library-audit'
+        AND json(json_remove(jobs_history.verification_json,'$.library_audit'))=json(excluded.verification_json)
+        THEN jobs_history.verification_json ELSE excluded.verification_json END,
     raw_json=excluded.raw_json,
     updated_at=excluded.updated_at
 """
@@ -182,3 +188,4 @@ def row_to_dict(row: sqlite3.Row) -> dict:
     item["auto_started"] = bool(item.get("auto_started"))
     item["cleared"] = bool(item.get("cleared"))
     return item
+

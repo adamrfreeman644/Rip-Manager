@@ -236,9 +236,23 @@ def preview(transfer_id, assignments, evidence):
     return {'transfer_id':transfer_id,'title':job['title'],'identity':identity,'files':rows,'archive_only':archived,'source_retained':True}
 
 
-def publish(transfer_id, assignments, evidence):
+def publish(transfer_id, assignments, evidence, *, verified_compilation=None):
     with tv_specials._lock:
-        return tv_specials.commit_plan(preview(transfer_id,assignments,evidence))
+        plan=preview(transfer_id,assignments,evidence)
+        if verified_compilation is not None:
+            # This keyword is supplied only by the internal packet verifier,
+            # never inferred from an operator-written archive reason.
+            _,folder,_=tv_specials._verified_disc(transfer_id,season_zero=False)
+            source=str(folder/verified_compilation)
+            if sum(x["source"]==source for x in plan.get("archive_only",[]))!=1:
+                raise ValueError("Verified compilation must be an excluded track")
+            plan["play_all_verified"]=[source]
+        result=tv_specials.commit_plan(plan)
+        if verified_compilation is not None:
+            import tv_publication_recovery
+            # Failed quarantine is safely retried by the idle reconciler.
+            tv_publication_recovery.reconcile(transfer_id)
+        return result
 
 
 def automatically_publish(transfer_id, job):
@@ -250,9 +264,15 @@ def automatically_publish(transfer_id, job):
         import tv_disc_evidence
         verified=tv_disc_evidence.match(job,folder,tracks,cat)
         if not verified:
+            import tv_packet_evidence
+            packet=tv_packet_evidence.match(job,folder,tracks,cat)
+            if packet:
+                assignments,evidence,compiled=packet
+                return publish(transfer_id,assignments,evidence,verified_compilation=compiled)
             import tv_edition_evidence
             verified=tv_edition_evidence.match(job,folder,tracks,cat)
         if not verified:return None
         assignments,evidence=verified
         return publish(transfer_id,assignments,evidence)
     return publish(transfer_id,assignments,f"Exact source episode title or number and matching runtime; {cat['source']} {cat['url']}")
+

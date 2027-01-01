@@ -189,7 +189,7 @@ def commit_plan(plan):
         path=journal/f"{transfer_id}.json";tmp=path.with_suffix(".tmp")
         tmp.write_text(json.dumps(plan,indent=2));tmp.replace(path)
         with db.write() as conn:
-            conn.execute("UPDATE transfer_queue SET error=NULL WHERE id=? AND state IN ('complete','publishing')",(transfer_id,))
+            conn.execute("UPDATE transfer_queue SET error=NULL,ai_state=NULL,ai_error=NULL,ai_plan_id=NULL WHERE id=? AND state IN ('complete','publishing')",(transfer_id,))
         return plan
 
 
@@ -202,3 +202,4 @@ def automatically_publish(transfer_id, job):
     if not match:
         return None
     return publish(transfer_id,**match)
+

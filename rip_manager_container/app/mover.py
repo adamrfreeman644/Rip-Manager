@@ -529,6 +529,7 @@ def _copy_serialized(transfer, job):
 async def _loop() -> None:
     global _wakeup
     _wakeup = asyncio.Event()
+    next_reconciliation=0.0
     while True:
         transfer = _next()
         if transfer:
@@ -554,6 +555,21 @@ async def _loop() -> None:
                 else:
                     _set(transfer["id"], state="failed", error=str(exc), finished_at=time.time())
             continue
+        # Keep old verified publications and AI flags in sync without
+        # interrupting queued transfers. At most one bounded sweep per five minutes.
+        if time.monotonic()>=next_reconciliation:
+            next_reconciliation=time.monotonic()+300
+            try:
+                import tv_publication_recovery
+                for transfer_id in tv_publication_recovery.next_pending():
+                    if _next():
+                        break
+                    await asyncio.to_thread(tv_publication_recovery.reconcile,transfer_id,verify_targets=True)
+                if not _next():
+                    import legacy_library_audit
+                    await asyncio.to_thread(legacy_library_audit.sweep)
+            except (OSError,ValueError,TypeError,KeyError):
+                log.exception("Verified TV publication reconciliation deferred")
         try:
             _wakeup.clear()
             await asyncio.wait_for(_wakeup.wait(), timeout=5)
@@ -583,3 +599,4 @@ async def stop() -> None:
         await _task
     except asyncio.CancelledError:
         pass
+
