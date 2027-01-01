@@ -258,7 +258,7 @@ index ae6b570..688dae4 100644
  async def confirm(entry_id:int,req:queue.ConfirmDisc):
      return await queue.confirm(entry_id,req)
 diff --git a/rip_manager_container/app/static/app.js b/rip_manager_container/app/static/app.js
-index 8025893..7e431d0 100644
+index 8025893..903ba83 100644
 --- a/rip_manager_container/app/static/app.js
 +++ b/rip_manager_container/app/static/app.js
 @@ -291,12 +291,6 @@ function tileState(drive, job) {
@@ -366,7 +366,7 @@ index 8025893..7e431d0 100644
    $("#genericModalTitle").textContent = lookupResultHeading(matches);
    $("#genericModalBody").innerHTML = `<div class="note">Confirm the media type and release date before choosing a result. Google this opens a separate verification search and does not change any metadata.</div>
      <div class="lookup-type-callout">Media type is shown prominently on every match.</div>
-@@ -936,63 +952,93 @@ async function submitIntake(event) {
+@@ -936,63 +952,95 @@ async function submitIntake(event) {
   * Drive details popup
   * ------------------------------------------------------------------ */
  
@@ -432,7 +432,8 @@ index 8025893..7e431d0 100644
    };
  }
  
- function openDrive(drive) {
+-function openDrive(drive) {
++function openDrive(drive, refreshing = false) {
    if (!drive) return;
 -  State.openDriveKey = { nodeId: drive.node_id, name: drive.name };
    const job = tileJobFor(drive);
@@ -441,7 +442,7 @@ index 8025893..7e431d0 100644
  
    // An idle drive goes straight to intake; that is the common case.
 -  if (driveUseAllowed(drive) && ["empty", "disc-detected", "tray-open"].includes(className) && !drive.pending_intake) {
-+  if (driveUseAllowed(drive) && ["empty", "disc-detected", "tray-open"].includes(className) && !drive.pending_intake && !drive.queue_pending) {
++  if (!refreshing && driveUseAllowed(drive) && ["empty", "disc-detected", "tray-open"].includes(className) && !drive.pending_intake && !drive.queue_pending) {
      openIntake(drive);
      return;
    }
@@ -473,8 +474,10 @@ index 8025893..7e431d0 100644
 -      plainMessage(drive.pending_intake?.last_error || job?.last_message
 -        || job?.current_operation || media.reason));
 +  const title = tileTitle(drive,job) || (trayOf(drive)==="open"?"No disc loaded":"No assigned disc");
-+  const currentMedia = drive.pending_intake || job?.media || job?.raw?.media || job || {};
-+  const subtitle = [currentMedia.season != null ? `Season ${currentMedia.season}` : "", currentMedia.disc != null ? `Disc ${currentMedia.disc}` : ""].filter(Boolean).join(" · ");
++  const currentMedia = drive.pending_intake || job || {};
++  const season = currentMedia.season ?? currentMedia.media?.season ?? currentMedia.raw?.media?.season;
++  const disc = currentMedia.disc ?? currentMedia.media?.disc ?? currentMedia.raw?.media?.disc;
++  const subtitle = [season != null ? `Season ${season}` : "", disc != null ? `Disc ${disc}` : ""].filter(Boolean).join(" · ");
 +  const latest = plainMessage(drive.pending_intake?.last_error || job?.last_message || job?.current_operation || media.reason);
 +  const attention = className==="error" || job?.state==="cancelled" || drive.pending_intake?.last_error;
 +  const details = [
@@ -493,7 +496,7 @@ index 8025893..7e431d0 100644
  
    const button = (action, text, style = "", disabled = false) =>
      `<button class="drive-popup-btn ${style}" type="button" data-drive-action="${action}"${disabled ? " disabled" : ""}>${text}</button>`;
-@@ -1016,6 +1062,9 @@ function openDrive(drive) {
+@@ -1016,6 +1064,9 @@ function openDrive(drive) {
    } else if (drive.pending_intake) {
      primary = button("intake", "Edit details", "primary-action popup-primary");
      secondary = visibleTrayButton() + button("stop-waiting", "Stop waiting", "danger-action");
@@ -503,7 +506,7 @@ index 8025893..7e431d0 100644
    } else if (FAILED_STATES.includes(job?.state) || job?.state === "cancelled") {
      primary = button("retry", "Retry rip", "primary-action popup-primary");
      secondary = visibleTrayButton() + button("clear", "Clear drive", "danger-action");
-@@ -1031,9 +1080,23 @@ function openDrive(drive) {
+@@ -1031,9 +1082,23 @@ function openDrive(drive) {
      ? `<div class="drive-rip-progress">${ripProgressMarkup(job, false)}</div>`
      : "";
  
@@ -530,7 +533,7 @@ index 8025893..7e431d0 100644
  
    $("#genericModalBody").querySelectorAll("[data-drive-action]").forEach((element) => {
      element.onclick = () => {
-@@ -1702,6 +1765,9 @@ function beginRemoveNode(index) {
+@@ -1702,6 +1767,9 @@ function beginRemoveNode(index) {
  function confirmRemoveNode(index) {
    const node = State.draft?.nodes?.[Number(index)];
    if (!node) return;
@@ -540,7 +543,7 @@ index 8025893..7e431d0 100644
    $("#genericModalTitle").textContent = "Confirm node removal";
    $("#genericModalBody").innerHTML = `<div class="intake-section">
      <div class="note">Type <strong>${esc(node.name)}</strong> exactly to confirm.</div>
-@@ -2615,7 +2681,7 @@ async function refresh(announce = false) {
+@@ -2615,10 +2683,10 @@ async function refresh(announce = false) {
        if (location.pathname === "/stats") renderStatsPage();
      } else { ripFlow.time = 0; ripFlow.samples.clear(); }
      // Keep an open drive popup honest instead of showing a frozen snapshot.
@@ -548,7 +551,11 @@ index 8025893..7e431d0 100644
 +    if (!$("#genericModal").classList.contains("hidden") && $("#genericModal").dataset.sheet==="drive" && State.openDriveKey) {
        const liveDrive = State.drives.find((drive) =>
          drive.node_id === State.openDriveKey.nodeId && drive.name === State.openDriveKey.name);
-       if (liveDrive && isActive(tileJobFor(liveDrive))) openDrive(liveDrive);
+-      if (liveDrive && isActive(tileJobFor(liveDrive))) openDrive(liveDrive);
++      if (liveDrive) openDrive(liveDrive, true);
+     }
+     if (!$("#intakeModal").classList.contains("hidden")
+         && !$("#ripForm").classList.contains("hidden")) {
 diff --git a/rip_manager_container/app/static/disc-queue.html b/rip_manager_container/app/static/disc-queue.html
 index 068b49b..c2250bc 100644
 --- a/rip_manager_container/app/static/disc-queue.html

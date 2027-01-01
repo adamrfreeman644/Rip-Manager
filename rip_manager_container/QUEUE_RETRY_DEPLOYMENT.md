@@ -2,7 +2,7 @@
 
 Candidate branch based on c6efc36710dafccb0b6eff65041cbeaa689953e8. No automatic deployment. Use only after the current jobs and transfers are idle; back up the live files and database first.
 
-The physical drive tile always represents the current disc/job when a queue assignment exists. A distinct NEXT DISC IN QUEUE, RETRY QUEUED DISC or CHECK QUEUE control opens the queue assignment and its confirmation. Normal manual-mode idle taps still open the original intake/scan workflow. Current-drive details suppress empty/inapplicable fields. The selected B mobile bottom sheet shows the current title, status, relevant progress/failure and actions; technical fields sit under More details. Desktop uses a compact centered modal. The separate queue sheet keeps detected/expected label, assignment, and failure visible, with large confirmation action and no drive-technical details. Refresh cannot replace an open queue confirmation with an unrelated drive modal. Queue failures show the real recorded error/verification message and exit code when available.
+The physical drive tile always represents the current disc/job when a queue assignment exists. A distinct NEXT DISC IN QUEUE, RETRY QUEUED DISC or CHECK QUEUE control opens the queue assignment and its confirmation. Normal manual-mode idle taps still open the original intake/scan workflow. Current-drive details suppress empty/inapplicable fields. The selected B mobile bottom sheet shows the current title, status, relevant progress/failure and actions; technical fields sit under More details. Desktop uses a compact centered modal. The separate queue sheet keeps detected/expected label, assignment, and failure visible, with large confirmation action and no drive-technical details. Refresh updates an open drive sheet through active-to-complete transitions without opening intake, and cannot replace an open queue confirmation with an unrelated drive modal. Queue failures show the real recorded error/verification message and exit code when available.
 
 Retry performs a fresh node drive and jobs check, confirms an idle loaded disc with the exact detected label, exact old failed/verification-failed/cancelled job and assignment, no newer job, and a compare-and-set claim before sending any remote command. A season-wide label is not evidence of a disc number: the operator explicitly confirms the disc number. A node service restart may have erased its in-memory job; the authenticated Manager can use only the exact durable, consistent terminal-history record, including original path and timestamps, with no newer job. Unknown/interrupted/uncertain records fail closed. An existing local recovery journal that disagrees with historical evidence also blocks retry.
 
@@ -10,14 +10,14 @@ The dedicated Node retry endpoint independently rechecks the fresh filesystem la
 
 ## Deployment files
 
-Manager inputs and outputs below must match exactly. For mismatches, merge the changes into the actual deployed file, preserving any unrelated live edits. The combined `unraid/queue-retry-manager.patch` is a source diff against the listed input commit; alternatively stage these eight direct app files. Combined source patch SHA-256: `243b1147e3fcd91ac2df7a0b04bd4bdd77f42dce915b4821226794e7a283d39e`.
+Manager inputs and outputs below must match exactly. For mismatches, merge the changes into the actual deployed file, preserving any unrelated live edits. The combined `unraid/queue-retry-manager.patch` is a source diff against the listed input commit; alternatively stage these eight direct app files. Combined source patch SHA-256: `49818e487abb8ce696ac525a05f753072885a7958012b0ffd74a055d179a4575`.
 
 | File under app/ | Input SHA-256 | Output SHA-256 |
 | --- | --- | --- |
 | disc_queue.py | 2b6c781b16b79b04917789d9be83e5048a43c433ab78910523569dd8bf93767a | 7af57017a5c7a536ccdb55c3bb6827a1385c00a0b83b3853a78c76a4f67be62b |
 | db.py | 0329fc0722323f2c888f469ef36b2e3705a100017a56c077e693e579fe163b6e | cc0e590bce0551a2ed57fdec6c4355132d50f6bb8ecd96300fe026fa9f731c91 |
 | routes/disc_queue.py | c581555ff41a2d783c0ef284dd4cc080427b984f6053768edca697f642da759b | 4fdab73aa3042965c1c4d91b499ffead1974e543235d2b32b576408a2605a521 |
-| static/app.js | ffd8759b57db3441c35f3c810797a0445acbed178fdfcb69de7bf81971fc2f64 | e438a0ffffe64a482e8aca426aeddd376ac3aa5f7202ed3e9b73531808de627e |
+| static/app.js | ffd8759b57db3441c35f3c810797a0445acbed178fdfcb69de7bf81971fc2f64 | 666fd43894fe72f47a226be9decf242eb0d5e0216ee5f3c0aebea6750ecc05a8 |
 | static/styles.css | 02b202550702e924a2bb141e2f95a117c4b2003e1c317ab22b4b4358ad0fb485 | 12ab6b035667a42a280be997775c0a1a93191dca0d192053ae216cac0056118c |
 | static/disc-queue.js | aa538100a65f411dac1ebc5a3de32ea062ead58dccb2dfd532eb5717b448f936 | a6a6280d55afb99378552dc1a3faa594a45f4e45b6fb1f42f0187401c4cc1969 |
 | static/index.html | f79eb94926f1b5d7962caec3771bd3b73415637c7c0c29facd76d777f2c39eae | a846ac9ce57aad33ca3d41f6818e1d2ebfa7c300a587161894ed874a7a5ed9de |

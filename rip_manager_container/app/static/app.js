@@ -1002,13 +1002,13 @@ function openQueueDrive(drive) {
   };
 }
 
-function openDrive(drive) {
+function openDrive(drive, refreshing = false) {
   if (!drive) return;
   const job = tileJobFor(drive);
   const [className, label] = tileState(drive, job);
 
   // An idle drive goes straight to intake; that is the common case.
-  if (driveUseAllowed(drive) && ["empty", "disc-detected", "tray-open"].includes(className) && !drive.pending_intake && !drive.queue_pending) {
+  if (!refreshing && driveUseAllowed(drive) && ["empty", "disc-detected", "tray-open"].includes(className) && !drive.pending_intake && !drive.queue_pending) {
     openIntake(drive);
     return;
   }
@@ -1022,8 +1022,10 @@ function openDrive(drive) {
   State.openDriveKey = { nodeId: drive.node_id, name: drive.name };
   const media = drive.media || {};
   const title = tileTitle(drive,job) || (trayOf(drive)==="open"?"No disc loaded":"No assigned disc");
-  const currentMedia = drive.pending_intake || job?.media || job?.raw?.media || job || {};
-  const subtitle = [currentMedia.season != null ? `Season ${currentMedia.season}` : "", currentMedia.disc != null ? `Disc ${currentMedia.disc}` : ""].filter(Boolean).join(" · ");
+  const currentMedia = drive.pending_intake || job || {};
+  const season = currentMedia.season ?? currentMedia.media?.season ?? currentMedia.raw?.media?.season;
+  const disc = currentMedia.disc ?? currentMedia.media?.disc ?? currentMedia.raw?.media?.disc;
+  const subtitle = [season != null ? `Season ${season}` : "", disc != null ? `Disc ${disc}` : ""].filter(Boolean).join(" · ");
   const latest = plainMessage(drive.pending_intake?.last_error || job?.last_message || job?.current_operation || media.reason);
   const attention = className==="error" || job?.state==="cancelled" || drive.pending_intake?.last_error;
   const details = [
@@ -2684,7 +2686,7 @@ async function refresh(announce = false) {
     if (!$("#genericModal").classList.contains("hidden") && $("#genericModal").dataset.sheet==="drive" && State.openDriveKey) {
       const liveDrive = State.drives.find((drive) =>
         drive.node_id === State.openDriveKey.nodeId && drive.name === State.openDriveKey.name);
-      if (liveDrive && isActive(tileJobFor(liveDrive))) openDrive(liveDrive);
+      if (liveDrive) openDrive(liveDrive, true);
     }
     if (!$("#intakeModal").classList.contains("hidden")
         && !$("#ripForm").classList.contains("hidden")) {
