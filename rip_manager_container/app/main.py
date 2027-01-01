@@ -33,6 +33,8 @@ import inventory_reconcile
 import inventory_years
 import simulator_node
 from routes import ROUTERS
+import disc_queue
+from routes.disc_queue import router as disc_queue_router
 
 logging.basicConfig(
     level=logging.INFO,
@@ -45,6 +47,7 @@ log = logging.getLogger("rip-manager")
 async def lifespan(_: FastAPI):
     ensure_directories()
     db.init_db()
+    disc_queue.init_db()
     db.load_nodes_file()
     db.prune_history()
     await node_client.start_client()
@@ -164,6 +167,11 @@ def health():
 for router in ROUTERS:
     app.include_router(router)
 app.include_router(downloads.router)
+app.include_router(disc_queue_router)
+
+@app.get('/disc-queue', include_in_schema=False)
+def disc_queue_page():
+    return FileResponse(STATIC_DIR / 'disc-queue.html', headers={'Cache-Control':'no-store'})
 
 
 @app.get("/local-ai", include_in_schema=False)
