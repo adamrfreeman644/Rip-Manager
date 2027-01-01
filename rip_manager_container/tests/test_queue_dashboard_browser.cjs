@@ -76,7 +76,7 @@ const root=path.join(__dirname,'../app/static');
    await page.locator('button.drive[data-index="2"]').click();
    await assertSheet('drive');
    assert.equal(await page.locator('.sheet-title').innerText(),'Active rip');
-   assert(await page.locator('.rip-progress-stack').isVisible());
+   assert(await page.locator('#genericModal .rip-progress-stack').isVisible());
    assert(await page.locator('[data-drive-action="cancel"]').isVisible());
    await page.locator('.sheet-details summary').click();
    await page.evaluate(()=>refresh());
